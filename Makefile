@@ -7,7 +7,7 @@ ASFLAGS = -f elf64
 TARGET = my_shell
 
 # obj files
-OBJS = main.o parser.o syscalls.o executor.o command_struct.o
+OBJS = main.o parser.o executor.o command_struct.o
 
 # make
 all: $(TARGET)
@@ -32,9 +32,6 @@ executor.o: executor.c executor.h
 command_struct.o: command_struct.c command_struct.h
 	$(CC) $(CFLAGS) -c command_struct.c
 
-# compile syscalls.s
-syscalls.o: syscalls.s
-	$(AS) $(ASFLAGS) syscalls.s -o syscalls.o
 
 # run valgrind to check for memory leaks
 valgrind: all
