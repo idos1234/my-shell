@@ -2,7 +2,7 @@
 
 struct termios orig_termios;
 
-char history[100][MAX_INPUT];
+char history[100][MAX_INPUT_SIZE];
 int history_count = 0;
 
 void remove_extra_spaces(char *str) {
@@ -582,6 +582,94 @@ void enableRawMode() {
     }
 }
 
+
+// Handle tab autocomplete
+char* handleTabAutocomplete(char* input, int cursor_index) {
+    // check if this is the first word
+    bool is_first_command = true;
+    int i;
+
+    for (i = cursor_index - 1; i >= 0; --i)
+    {
+        if(input[i] == ' ') {
+            is_first_command = false;
+            break;
+        }
+    }
+
+    // copy the last word into a variable
+    int length = cursor_index - i;
+    if(i == -1) {
+        --length;
+    }
+
+    char* command = (char*)calloc(length + 1, sizeof(char));
+    memcpy(command, input + i + 1, length);
+
+    if(!is_first_command) {
+        // search for slash
+        int slash_index;
+        for (slash_index = length - 1; slash_index >= 0; --slash_index)
+        {
+            if(command[slash_index] == '/') {
+                break;
+            }
+        }
+
+        char* word;
+        char* dir;
+        if(slash_index == -1) {
+            // current directory - dest
+
+            // copy the last word into a variable
+            word = (char*)calloc(length + 1, sizeof(char));
+            memcpy(word, command, length);
+
+            // copy the dest to dir
+            dir = (char*)calloc(strlen(dest) + 1, sizeof(char));
+            memcpy(dir, dest, strlen(dest));
+        } else {
+            // copy the last word into a variable
+            word = (char*)calloc(length - slash_index + 1, sizeof(char));
+            memcpy(word, command + slash_index + 1, length - slash_index);
+
+            // copy the directory
+            dir = (char*)calloc(slash_index + 1, sizeof(char));
+            memcpy(dir, command, slash_index);
+        }
+        free(command);
+
+
+        // open the directory and read from it
+        DIR* pdir = opendir(dir);
+
+        if(pdir == nullptr) {
+            free(dir);
+            free(word);
+            return nullptr;
+        }
+
+        struct dirent *entry;
+        // search for auto complete options in the directory
+        while ((entry = readdir(pdir)) != NULL) {
+            if(!strncmp(entry->d_name, word, strlen(word))) {
+                char* suffix = strdup(entry->d_name + strlen(word));
+                closedir(pdir);
+                free(dir);
+                free(word);
+                return suffix;
+            }
+
+        }
+
+        free(dir);
+        free(word);
+        closedir(pdir);
+    }
+
+    return nullptr;
+}
+
 // Wait for commands
 // true - for normal commands
 // false - for interruption - stop shell
@@ -595,7 +683,7 @@ bool read_user_input() {
     enableRawMode();
 
     //get the input commands
-    char input[MAX_INPUT];
+    char input[MAX_INPUT_SIZE];
     char c;
 
     int history_index = history_count; // Start at the end of the history
@@ -618,10 +706,42 @@ bool read_user_input() {
             fflush(stdout);
             input[len] = '\0';
             break;
+        } else if(c == '\t') {
+            char* completion = handleTabAutocomplete(input, cursor_index);
+            if(completion != nullptr) {
+                int comp_len = strlen(completion);
+                
+                // making sure there is still place in the buffer
+                if (len + comp_len < MAX_INPUT_SIZE - 1) {
+                    // move the rest of the text to the right
+                    memmove(&input[cursor_index + comp_len], &input[cursor_index], len - cursor_index);
+                    
+                    // copy the complition to its place
+                    memcpy(&input[cursor_index], completion, comp_len);
+                    
+                    // update cursor length and position
+                    len += comp_len;
+                    cursor_index += comp_len;
+                    input[len] = '\0';
+
+                    // clear the line and print again
+                    printf("\33[2K\r");
+                    printf("myshell:%s$ %s", dest, input);
+                    
+                    // move the cursor to its position
+                    for (int j = 0; j < len - cursor_index; j++) {
+                        printf("\033[D");
+                    }
+                    fflush(stdout);
+                }
+
+                free(completion);
+            }
+            continue; // skip the rest of the loop
         }
 
-        // Check if character is delete or backspace
-        if (c == 127 || c == 8) {
+        // Check if character is backspace
+        if (c == 127) {
             if (cursor_index > 0) {
                 memmove(&input[cursor_index - 1], &input[cursor_index], len - cursor_index); // Shift characters left
                 --len;
@@ -641,8 +761,6 @@ bool read_user_input() {
             }
             continue; // Skip the rest of the loop to avoid incrementing index
         }
-
-
 
         // Check if the character is an arrow key or other special key (escape sequence)
         if (c == 27) {
@@ -664,7 +782,7 @@ bool read_user_input() {
                             fflush(stdout);
 
                             // update the input buffer with the previous command
-                            strncpy(input, history[history_index], MAX_INPUT);
+                            strncpy(input, history[history_index], MAX_INPUT_SIZE);
                             len = strlen(history[history_index]);
                             cursor_index = len;
                         }
@@ -681,7 +799,7 @@ bool read_user_input() {
                             fflush(stdout);
 
                             // update the input buffer with the previous command
-                            strncpy(input, history[history_index], MAX_INPUT);
+                            strncpy(input, history[history_index], MAX_INPUT_SIZE);
                             len = strlen(history[history_index]);
                             cursor_index = len;
                         } else {
@@ -694,7 +812,7 @@ bool read_user_input() {
                             fflush(stdout);
 
                             // reset the input buffer
-                            memset(input, 0, MAX_INPUT);
+                            memset(input, 0, MAX_INPUT_SIZE);
                             len = 0;
                         }
                     }
@@ -714,6 +832,23 @@ bool read_user_input() {
                             --cursor_index;
                         }
                     }
+                    else if(seq[1] == '3') {
+                        char tilde;
+                        read(STDIN_FILENO, &tilde, 1); // read the ~
+                        if (cursor_index < len) {
+                            memmove(&input[cursor_index], &input[cursor_index + 1], len - cursor_index - 1);
+                            --len;
+                            input[len] = '\0';
+                            
+                            printf("\33[2K\r");
+                            printf("myshell:%s$ %s", dest, input);
+                            
+                            for (int i = 0; i < len - cursor_index; i++) {
+                                printf("\033[D");
+                            }
+                            fflush(stdout);
+                        }
+                    }
                 }
             }
 
@@ -722,7 +857,7 @@ bool read_user_input() {
 
         // Check if the character is printable
         if (c >= 32 && c < 127) {
-            if (len < MAX_INPUT - 1) {
+            if (len < MAX_INPUT_SIZE - 1) {
                 // Insert the character at the current cursor position and shift the rest of the string to the right
                 memmove(&input[cursor_index + 1], &input[cursor_index], len - cursor_index);
                 input[cursor_index] = c;
@@ -746,7 +881,7 @@ bool read_user_input() {
     input[strcspn(input, "\r")] = '\n';
 
 
-    // Check if the input was too long and didn't fit into MAX_INPUT
+    // Check if the input was too long and didn't fit into MAX_INPUT_SIZE
     if (strchr(input, '\n') == NULL) {
         // Clear remaining data from stdin buffer until newline or EOF
         int c;
@@ -763,16 +898,16 @@ bool read_user_input() {
     // Store the command in history if it's not empty
     if (len > 1) { // index > 1 because index includes the '\n' character
         if (history_count < 100) {
-            strncpy(history[history_count], input, MAX_INPUT);
-            history[history_count][MAX_INPUT - 1] = '\0'; // Ensure null-termination
+            strncpy(history[history_count], input, MAX_INPUT_SIZE);
+            history[history_count][MAX_INPUT_SIZE - 1] = '\0'; // Ensure null-termination
             ++history_count;
         } else {
             // If history is full, shift all commands up and add the new command at the end
             for (int i = 1; i < 100; ++i) {
-                strncpy(history[i - 1], history[i], MAX_INPUT);
+                strncpy(history[i - 1], history[i], MAX_INPUT_SIZE);
             }
-            strncpy(history[99], input, MAX_INPUT);
-            history[99][MAX_INPUT - 1] = '\0'; // Ensure null-termination
+            strncpy(history[99], input, MAX_INPUT_SIZE);
+            history[99][MAX_INPUT_SIZE - 1] = '\0'; // Ensure null-termination
         }
     }
     
