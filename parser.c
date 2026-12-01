@@ -606,40 +606,39 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
     char* command = (char*)calloc(length + 1, sizeof(char));
     memcpy(command, input + i + 1, length);
 
-    if(!is_first_command) {
-        // search for slash
-        int slash_index;
-        for (slash_index = length - 1; slash_index >= 0; --slash_index)
-        {
-            if(command[slash_index] == '/') {
-                break;
-            }
+    // search for slash
+    int slash_index;
+    for (slash_index = length - 1; slash_index >= 0; --slash_index)
+    {
+        if(command[slash_index] == '/') {
+            break;
         }
+    }
 
-        char* word;
-        char* dir;
-        if(slash_index == -1) {
-            // current directory - dest
+    char* word;
+    char* dir;
+    if(slash_index == -1) {
+        // current directory - dest
 
-            // copy the last word into a variable
-            word = (char*)calloc(length + 1, sizeof(char));
-            memcpy(word, command, length);
+        // copy the last word into a variable
+        word = (char*)calloc(length + 1, sizeof(char));
+        memcpy(word, command, length);
 
-            // copy the dest to dir
-            dir = (char*)calloc(strlen(dest) + 1, sizeof(char));
-            memcpy(dir, dest, strlen(dest));
-        } else {
-            // copy the last word into a variable
-            word = (char*)calloc(length - slash_index + 1, sizeof(char));
-            memcpy(word, command + slash_index + 1, length - slash_index);
+        // copy the dest to dir
+        dir = (char*)calloc(strlen(dest) + 1, sizeof(char));
+        memcpy(dir, dest, strlen(dest));
+    } else {
+        // copy the last word into a variable
+        word = (char*)calloc(length - slash_index + 1, sizeof(char));
+        memcpy(word, command + slash_index + 1, length - slash_index);
 
-            // copy the directory
-            dir = (char*)calloc(slash_index + 1, sizeof(char));
-            memcpy(dir, command, slash_index);
-        }
-        free(command);
+        // copy the directory
+        dir = (char*)calloc(slash_index + 1, sizeof(char));
+        memcpy(dir, command, slash_index);
+    }
+    free(command);
 
-
+    if(!is_first_command || slash_index != -1) {
         // open the directory and read from it
         DIR* pdir = opendir(dir);
 
@@ -662,11 +661,129 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
 
         }
 
-        free(dir);
-        free(word);
         closedir(pdir);
+    } else {
+        free(dir);
+
+        char* path = strdup(getenv("PATH"));
+        int num_of_dirs = 1;
+
+        //get all directories in the PATH variable
+        for (int i = 0; i < strlen(path); ++i)
+        {
+            if(path[i] == ':') {
+                ++num_of_dirs;
+            }
+        }
+
+        char** dirs = calloc(num_of_dirs, sizeof(char*));
+        if(!dirs) {
+            free(path);
+            return nullptr;
+        }
+        int dir_index = 0;
+        int start_index = 0;
+        int i;
+        for (i = 0; i < strlen(path); ++i)
+        {
+            if(path[i] == ':') {
+                int length = i - start_index;
+                dirs[dir_index] = (char*)malloc(length + 1);
+                if(!dirs[dir_index]) {
+                    free(path);
+                    return nullptr;
+                }
+
+                memcpy(dirs[dir_index], path + start_index, length);
+
+                dirs[dir_index][length] = '\0';
+
+                start_index = i + 1;
+                ++dir_index;
+            }
+        }
+        // handle last dir
+        int length = i - start_index;
+        dirs[dir_index] = (char*)malloc(length + 1);
+        if(!dirs[dir_index]) {
+            free(path);
+            return nullptr;
+        }
+
+        memcpy(dirs[dir_index], path + start_index, length);
+
+        dirs[dir_index][length] = '\0';
+
+
+
+        for (int i = 0; i < num_of_dirs; ++i)
+        {
+            // open the directory and read from it
+            DIR* pdir = opendir(dirs[i]);
+
+            if(pdir == nullptr) {
+                for (int j = i; j < num_of_dirs; ++j)
+                {
+                    free(dirs[j]);
+                }
+                free(word);
+                free(dirs);
+                free(path);
+                return nullptr;
+            }
+
+            struct dirent *entry;
+            // search for auto complete options in the directory
+            while ((entry = readdir(pdir)) != NULL) {
+                if(!strncmp(entry->d_name, word, strlen(word))) {
+                    char* full_path = malloc(strlen(entry->d_name) + strlen(dirs[i]) + 2);
+                    if(!full_path) {
+                        closedir(pdir);
+                        for (int j = i; j < num_of_dirs; ++j)
+                        {
+                            free(dirs[j]);
+                        }
+                        free(word);
+                        free(dirs);
+                        free(path);
+                        return nullptr;
+                    }
+                    strcpy(full_path, dirs[i]);
+                    full_path[strlen(dirs[i])] = '/';
+                    strcat(full_path, entry->d_name);
+
+                    if(access(full_path, X_OK)) {
+                        closedir(pdir);
+                        free(full_path);
+                        continue; // skip this path if not executable
+                    }
+
+
+                    char* suffix = strdup(entry->d_name + strlen(word));
+                    closedir(pdir);
+                    for (int j = i; j < num_of_dirs; ++j)
+                    {
+                        free(dirs[j]);
+                    }
+                    free(word);
+                    free(full_path);
+                    free(dirs);
+                    free(path);
+                    return suffix;
+                }
+
+            }
+
+            free(dirs[i]);
+            closedir(pdir);
+        }
+
+        free(dirs);
+        free(path);
     }
 
+    free(dir);
+    free(word);
     return nullptr;
 }
 
@@ -734,9 +851,8 @@ bool read_user_input() {
                     }
                     fflush(stdout);
                 }
-
-                free(completion);
             }
+            free(completion);
             continue; // skip the rest of the loop
         }
 
