@@ -5,10 +5,13 @@
 #include <string.h>
 #include <stdlib.h>
 #include <dirent.h>
+#include <termios.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
 
 #include "executor.h"
 #include "command_struct.h"
-#include <termios.h>
+#include "autocomplete_struct.h"
     
 
 #define MAX_INPUT_SIZE 1024

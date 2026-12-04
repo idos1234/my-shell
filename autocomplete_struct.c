@@ -1,0 +1,32 @@
+#include "autocomplete_struct.h"
+
+// Comparison function for qsort to sort autocomplete matches alphabetically
+int cmp_str(const void* a, const void* b) {
+    return strcmp(*(const char**)a, *(const char**)b);
+}
+
+// Check if a match already exists in the autocomplete result list to avoid duplicates
+bool already_matched(AutocompleteResult* result, const char* match) {
+    for (int i = 0; i < result->count; i++) {
+        if (strcmp(result->matches[i], match) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Free all memory allocated for the autocomplete result structure
+void freeAutocompleteResult(AutocompleteResult* result) {
+    if (result == nullptr) {
+        return;
+    }
+    
+    if (result->matches != nullptr) {
+        for (int i = 0; i < result->count; i++) {
+            free(result->matches[i]);
+        }
+        free(result->matches);
+    }
+    
+    free(result);
+}

@@ -7,7 +7,7 @@ ASFLAGS = -f elf64
 TARGET = my_shell
 
 # obj files
-OBJS = main.o parser.o executor.o command_struct.o
+OBJS = main.o parser.o executor.o command_struct.o autocomplete_struct.o
 
 # make
 all: $(TARGET)
@@ -31,6 +31,9 @@ executor.o: executor.c executor.h
 # compile command_struct.c
 command_struct.o: command_struct.c command_struct.h
 	$(CC) $(CFLAGS) -c command_struct.c
+
+autocomplete_struct.o: autocomplete_struct.c autocomplete_struct.h
+	$(CC) $(CFLAGS) -c autocomplete_struct.c
 
 
 # run valgrind to check for memory leaks

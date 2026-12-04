@@ -582,9 +582,13 @@ void enableRawMode() {
     }
 }
 
-
 // Handle tab autocomplete
-char* handleTabAutocomplete(char* input, int cursor_index) {
+AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
+    AutocompleteResult* auto_complete_result = calloc(1, sizeof(AutocompleteResult));
+    auto_complete_result->count = 0;
+    auto_complete_result->input_word_length = 0;
+    auto_complete_result->matches = nullptr;
+
     // check if this is the first word
     bool is_first_command = true;
     int i;
@@ -638,6 +642,8 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
     }
     free(command);
 
+    auto_complete_result->input_word_length = strlen(word);
+
     if(!is_first_command || slash_index != -1) {
         // open the directory and read from it
         DIR* pdir = opendir(dir);
@@ -645,6 +651,7 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
         if(pdir == nullptr) {
             free(dir);
             free(word);
+            freeAutocompleteResult(auto_complete_result);
             return nullptr;
         }
 
@@ -652,24 +659,33 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
         // search for auto complete options in the directory
         while ((entry = readdir(pdir)) != NULL) {
             if(!strncmp(entry->d_name, word, strlen(word))) {
-                char* suffix = strdup(entry->d_name + strlen(word));
-                closedir(pdir);
-                free(dir);
-                free(word);
-                return suffix;
+                if (already_matched(auto_complete_result, entry->d_name)) {
+                    continue;
+                }
+
+                //add the current suffix to the matched autocomplete results
+                char** temp = realloc(auto_complete_result->matches, (auto_complete_result->count + 1) * sizeof(char*));
+                if (temp == nullptr) {
+                    free(dir);
+                    free(word);
+                    freeAutocompleteResult(auto_complete_result);
+                    return nullptr;
+                } else {
+                    auto_complete_result->matches = temp;
+                    auto_complete_result->matches[auto_complete_result->count] = strdup(entry->d_name);
+                    ++auto_complete_result->count;
+                }
             }
 
         }
 
         closedir(pdir);
     } else {
-        free(dir);
-
         char* path = strdup(getenv("PATH"));
         int num_of_dirs = 1;
 
         //get all directories in the PATH variable
-        for (int i = 0; i < strlen(path); ++i)
+        for (size_t i = 0; i < strlen(path); ++i)
         {
             if(path[i] == ':') {
                 ++num_of_dirs;
@@ -679,11 +695,12 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
         char** dirs = calloc(num_of_dirs, sizeof(char*));
         if(!dirs) {
             free(path);
+            freeAutocompleteResult(auto_complete_result);
             return nullptr;
         }
         int dir_index = 0;
         int start_index = 0;
-        int i;
+        size_t i;
         for (i = 0; i < strlen(path); ++i)
         {
             if(path[i] == ':') {
@@ -691,6 +708,7 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
                 dirs[dir_index] = (char*)malloc(length + 1);
                 if(!dirs[dir_index]) {
                     free(path);
+                    freeAutocompleteResult(auto_complete_result);
                     return nullptr;
                 }
 
@@ -707,6 +725,7 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
         dirs[dir_index] = (char*)malloc(length + 1);
         if(!dirs[dir_index]) {
             free(path);
+            freeAutocompleteResult(auto_complete_result);
             return nullptr;
         }
 
@@ -724,11 +743,15 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
             if(pdir == nullptr) {
                 for (int j = i; j < num_of_dirs; ++j)
                 {
-                    free(dirs[j]);
+                    if (dirs[j] != NULL) {
+                        free(dirs[j]);
+                        dirs[j] = NULL;
+                    }
                 }
                 free(word);
                 free(dirs);
                 free(path);
+                freeAutocompleteResult(auto_complete_result);
                 return nullptr;
             }
 
@@ -741,35 +764,42 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
                         closedir(pdir);
                         for (int j = i; j < num_of_dirs; ++j)
                         {
-                            free(dirs[j]);
+                            if (dirs[j] != NULL) {
+                                free(dirs[j]);
+                                dirs[j] = NULL;
+                            }
                         }
                         free(word);
                         free(dirs);
                         free(path);
+                        freeAutocompleteResult(auto_complete_result);
                         return nullptr;
                     }
-                    strcpy(full_path, dirs[i]);
-                    full_path[strlen(dirs[i])] = '/';
-                    strcat(full_path, entry->d_name);
+
+                    snprintf(full_path, strlen(dirs[i]) + strlen(entry->d_name) + 2, "%s/%s", dirs[i], entry->d_name);
 
                     if(access(full_path, X_OK)) {
-                        closedir(pdir);
                         free(full_path);
                         continue; // skip this path if not executable
                     }
 
-
-                    char* suffix = strdup(entry->d_name + strlen(word));
-                    closedir(pdir);
-                    for (int j = i; j < num_of_dirs; ++j)
-                    {
-                        free(dirs[j]);
-                    }
-                    free(word);
                     free(full_path);
-                    free(dirs);
-                    free(path);
-                    return suffix;
+
+                    if (already_matched(auto_complete_result, entry->d_name)) {
+                        continue;
+                    }
+
+                    //add the current suffix to the matched autocomplete results
+                    char** temp = realloc(auto_complete_result->matches, (auto_complete_result->count + 1) * sizeof(char*));
+                    if (temp == nullptr) {
+                        free(word);
+                        freeAutocompleteResult(auto_complete_result);
+                        return nullptr;
+                    } else {
+                        auto_complete_result->matches = temp;
+                        auto_complete_result->matches[auto_complete_result->count] = strdup(entry->d_name);
+                        ++auto_complete_result->count;
+                    }
                 }
 
             }
@@ -784,7 +814,13 @@ char* handleTabAutocomplete(char* input, int cursor_index) {
 
     free(dir);
     free(word);
-    return nullptr;
+
+    // sort the matches alphabetically
+    if (auto_complete_result->count > 1) {
+        qsort(auto_complete_result->matches, auto_complete_result->count,
+            sizeof(char*), cmp_str);
+    }
+    return auto_complete_result;
 }
 
 // Wait for commands
@@ -815,7 +851,6 @@ bool read_user_input() {
             return false;
         }
 
-
         // Check if the character is end of line or return
         if (c == '\r' || c == '\n') {
             disableRawMode();
@@ -824,35 +859,85 @@ bool read_user_input() {
             input[len] = '\0';
             break;
         } else if(c == '\t') {
-            char* completion = handleTabAutocomplete(input, cursor_index);
+            AutocompleteResult* completion = handleTabAutocomplete(input, cursor_index);
             if(completion != nullptr) {
-                int comp_len = strlen(completion);
-                
-                // making sure there is still place in the buffer
-                if (len + comp_len < MAX_INPUT_SIZE - 1) {
-                    // move the rest of the text to the right
-                    memmove(&input[cursor_index + comp_len], &input[cursor_index], len - cursor_index);
+                if(completion->count == 1) {
+                    char* completion_text = completion->matches[0] + completion->input_word_length;
+                    int comp_len = strlen(completion_text);
                     
-                    // copy the complition to its place
-                    memcpy(&input[cursor_index], completion, comp_len);
-                    
-                    // update cursor length and position
-                    len += comp_len;
-                    cursor_index += comp_len;
-                    input[len] = '\0';
+                    // making sure there is still place in the buffer
+                    if (len + comp_len < MAX_INPUT_SIZE - 1) {
+                        // move the rest of the text to the right
+                        memmove(&input[cursor_index + comp_len], &input[cursor_index], len - cursor_index);
+                        
+                        // copy the completion to its place
+                        memcpy(&input[cursor_index], completion_text, comp_len);
+                        
+                        // update cursor length and position
+                        len += comp_len;
+                        cursor_index += comp_len;
+                        input[len] = '\0';
 
-                    // clear the line and print again
-                    printf("\33[2K\r");
+                        // clear the line and print again
+                        printf("\33[2K\r");
+                        printf("myshell:%s$ %s", dest, input);
+                        
+                        // move the cursor to its position
+                        for (int j = 0; j < len - cursor_index; j++) {
+                            printf("\033[D");
+                        }
+                        fflush(stdout);
+                    }
+                } else if(completion->count > 1) {
+                    printf("\r");
+
+                    if (completion->count > 50) {
+                        printf("\r\nDisplay all %d possibilities? (y or n) ", completion->count);
+                        fflush(stdout);
+                        char ans = 0;
+                        read(STDIN_FILENO, &ans, 1);
+                        if (ans != 'y' && ans != 'Y') {
+                            printf("\r\nmyshell:%s$ %s", dest, input);
+                            for (int j = 0; j < len - cursor_index; j++) printf("\033[D");
+                            fflush(stdout);
+                            freeAutocompleteResult(completion);
+                            continue;
+                        }
+                    }
+
+                    printf("\r\n");
+
+                    int max_word_length = 0;
+                    for (int j = 0; j < completion->count; j++) {
+                        int wl = strlen(completion->matches[j]);
+                        if (wl > max_word_length) max_word_length = wl;
+                    }
+                    max_word_length += 2;
+
+                    int num_columns = 4;
+                    struct winsize w;
+                    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == 0 && w.ws_col > 0) {
+                        num_columns = w.ws_col / max_word_length;
+                        if (num_columns < 1) num_columns = 1;
+                    }
+
+                    for (int j = 0; j < completion->count; j++) {
+                        printf("%-*s", max_word_length, completion->matches[j]);
+                        // end the row after the last column (or the last item)
+                        if ((j + 1) % num_columns == 0 || j == completion->count - 1) {
+                            printf("\r\n");
+                        }
+                    }
+
+                    // reprint the prompt and the user's input
                     printf("myshell:%s$ %s", dest, input);
-                    
-                    // move the cursor to its position
                     for (int j = 0; j < len - cursor_index; j++) {
                         printf("\033[D");
                     }
                     fflush(stdout);
                 }
             }
-            free(completion);
+            freeAutocompleteResult(completion);
             continue; // skip the rest of the loop
         }
 
@@ -996,42 +1081,35 @@ bool read_user_input() {
     // Replace any carriage return characters with newline characters to standardize the input
     input[strcspn(input, "\r")] = '\n';
 
-
     // Check if the input was too long and didn't fit into MAX_INPUT_SIZE
     if (strchr(input, '\n') == NULL) {
-        // Clear remaining data from stdin buffer until newline or EOF
         int c;
         while ((c = getchar()) != '\n' && c != EOF) {}
     } else {
-        // Remove the '\n' safely
         input[strcspn(input, "\n")] = '\0';
     }
-
 
     // remove the extra spaces
     remove_extra_spaces(input);
 
     // Store the command in history if it's not empty
-    if (len > 1) { // index > 1 because index includes the '\n' character
+    if (len > 1) {
         if (history_count < 100) {
             strncpy(history[history_count], input, MAX_INPUT_SIZE);
-            history[history_count][MAX_INPUT_SIZE - 1] = '\0'; // Ensure null-termination
+            history[history_count][MAX_INPUT_SIZE - 1] = '\0';
             ++history_count;
         } else {
-            // If history is full, shift all commands up and add the new command at the end
             for (int i = 1; i < 100; ++i) {
                 strncpy(history[i - 1], history[i], MAX_INPUT_SIZE);
             }
             strncpy(history[99], input, MAX_INPUT_SIZE);
-            history[99][MAX_INPUT_SIZE - 1] = '\0'; // Ensure null-termination
+            history[99][MAX_INPUT_SIZE - 1] = '\0';
         }
     }
     
-    // Check if the command line is empty (press Enter only)
     if (input[0] == '\0') {
         return true;
     }
-
 
     BackgroundJob bg_job = parse_background_job(input);
 
@@ -1040,10 +1118,8 @@ bool read_user_input() {
         return false;
     }
 
-
     int code = execute_background_job(&bg_job);
 
-    // Free allocated memory for the background job
     clear_background_job(&bg_job);
 
     switch (code)
@@ -1059,5 +1135,4 @@ bool read_user_input() {
 
     return true;
 }
-
 
