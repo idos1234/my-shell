@@ -478,7 +478,7 @@ BackgroundJob parse_background_job(char *str) {
     while (str[i] != '\0') {
         if (str[i] == '&') {
             // get sub string until &
-            int len = i - start_index - 1;
+            int len = i - start_index;
             char *sub_cmd_str = (char*)malloc(len + 1);
             strncpy(sub_cmd_str, str + start_index, len);
             sub_cmd_str[len] = '\0';
@@ -488,6 +488,8 @@ BackgroundJob parse_background_job(char *str) {
 
             if (strlen(sub_cmd_str) == 0) {
                 free(sub_cmd_str);
+                start_index = i + 1;
+                i++;
                 continue;
             }
 
@@ -499,8 +501,9 @@ BackgroundJob parse_background_job(char *str) {
             ++background_job_idx;
             start_index = i + 1;
         }
-        i++;
+        ++i;
     }
+    
 
     if(i > start_index) {
         // handle the last background job
@@ -585,6 +588,8 @@ void enableRawMode() {
 // Handle tab autocomplete
 AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
     AutocompleteResult* auto_complete_result = calloc(1, sizeof(AutocompleteResult));
+    if (auto_complete_result == nullptr) return nullptr;
+
     auto_complete_result->count = 0;
     auto_complete_result->input_word_length = 0;
     auto_complete_result->matches = nullptr;
@@ -681,7 +686,12 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
 
         closedir(pdir);
     } else {
-        char* path = strdup(getenv("PATH"));
+        const char* path_env = getenv("PATH");
+        char* path = path_env ? strdup(path_env) : nullptr;;
+        if(!path) {
+            freeAutocompleteResult(auto_complete_result);
+            return nullptr;
+        }
         int num_of_dirs = 1;
 
         //get all directories in the PATH variable
