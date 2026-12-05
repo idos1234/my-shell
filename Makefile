@@ -1,8 +1,5 @@
 CC = gcc
-AS = nasm
-CFLAGS = -Wall -Wextra -g -O0
-ASFLAGS = -f elf64
-
+CFLAGS = -Wall -Wextra -MMD -MP -std=gnu2x -g -O0
 # final exe file
 TARGET = my_shell
 
@@ -42,7 +39,9 @@ valgrind: all
 
 # make clean
 clean:
-	rm -f $(OBJS) $(TARGET)
-
+	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET)
+	
 # prevent name collisions with real files in the folder
 .PHONY: all clean valgrind
+
+-include $(OBJS:.o=.d)
