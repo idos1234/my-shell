@@ -21,7 +21,10 @@ int execute_cd(char ** argv) {
     }
 
     if(argv[1] == nullptr || !strcmp(argv[1], "~")) {
-        return chdir(getenv("HOME"));
+        if(chdir(getenv("HOME")) != 0) {
+            printf("cd: HOME is not set");
+        }
+        return 0;
     }
     return chdir(argv[1]);
 }
@@ -34,7 +37,7 @@ int execute_builtin(char **argv) {
     if(!strcmp(argv[0], "cd")) {
         int code = execute_cd(argv);
         if(code == -1) {
-            printf("Path not found\n\n");
+            fprintf(stderr, "Path not found\n\n");
             return 0;
         } else if(code == -2) {
             printf("cd: too many argument\n\n");
@@ -51,71 +54,93 @@ void sigint_heredoc_handler(int sig) {
     // nothing to do here, just return to interrupt the read operation
 }
 
+int read_heredoc(const char* delimiter) {
+    int fds[2];
+    if (pipe(fds) == -1) {
+        perror("myshell: pipe error");
+        return -1;
+    }
+
+    // let Ctrl+C interrupt fgets
+    struct sigaction sa;
+    sa.sa_handler = sigint_heredoc_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGINT, &sa, nullptr);
+
+    bool ok = true;
+    char buffer[1024];
+    while (true) {
+        printf("> ");
+        fflush(stdout);
+
+        if (fgets(buffer, sizeof(buffer), stdin) == nullptr) {
+            printf("\n");
+            ok = false;
+            break;
+        }
+
+        // remove trailing newline, carriage return, spaces and tabs
+        int len = strlen(buffer);
+        while (len > 0 && (buffer[len - 1] == '\n' || buffer[len - 1] == '\r' ||
+                           buffer[len - 1] == ' '  || buffer[len - 1] == '\t')) {
+            buffer[--len] = '\0';
+        }
+
+        if (strcmp(buffer, delimiter) == 0) {
+            break;
+        }
+
+        write(fds[1], buffer, strlen(buffer));
+        write(fds[1], "\n", 1);
+    }
+
+    // always restore SIGINT to "ignored" - on every path
+    signal(SIGINT, SIG_IGN);
+
+    close(fds[1]);      // the writer is done - the reader will see EOF
+    if (!ok) {
+        close(fds[0]);
+        return -1;
+    }
+    return fds[0];
+}
+
+// close all heredoc read-ends in the array (skips -1)
+void close_heredocs(int* fds, int n) {
+    for (int i = 0; i < n; ++i) {
+        if (fds[i] != -1) close(fds[i]);
+    }
+}
+
 int execute_command(Command* command) {
     if(is_buitlin(command->argv[0])) {
         return execute_builtin(command->argv);
     } else {
         //execute command
 
-        int heredoc_fd[2];
-        bool has_heredoc = (command->heredoc_delimiter != nullptr);
-
-        // If there is a heredoc, the parent reads the input before forking
-        if (has_heredoc) {
-            if(pipe(heredoc_fd) == -1) {
-                perror("myshell: pipe error");
-                return -1;
+        int heredoc_fd = -1;
+        if (command->heredoc_delimiter != nullptr) {
+            heredoc_fd = read_heredoc(command->heredoc_delimiter);
+            if (heredoc_fd == -1) {
+                return 0;   // Ctrl+C / Ctrl+D / error - don't run the command
             }
-
-            struct sigaction sa;
-            sa.sa_handler = sigint_heredoc_handler; // Set the signal handler for SIGINT
-            sigemptyset(&sa.sa_mask); // Initialize the signal set to empty
-            sa.sa_flags = 0; // No special flags
-            sigaction(SIGINT, &sa, nullptr); // Set the new signal action for SIGINT
-
-            while (true) {
-                // Print the prompt first (just like Bash does for every line)
-                printf("> ");
-                fflush(stdout);
-
-                
-                char buffer[1024];
-                if (fgets(buffer, sizeof(buffer), stdin) == nullptr) {
-                    // If fgets returns NULL, it means EOF or an error occurred. We should handle this gracefully.
-                    close(heredoc_fd[0]);
-                    close(heredoc_fd[1]);
-                    printf("\n");
-                    return 0; // exit the heredoc input loop
-                }
-                printf("buffer: %s\n", buffer); // Debugging line to see what was read
-
-                // Remove trailing newline, carriage return, spaces, and tabs
-                int len = strlen(buffer);
-                while (len > 0 && (buffer[len - 1] == '\n' || buffer[len - 1] == '\r' || buffer[len - 1] == ' ' || buffer[len - 1] == '\t')) {
-                    buffer[len - 1] = '\0';
-                    len--;
-                }
-
-                // Check if it matches the delimiter immediately
-                if (strcmp(buffer, command->heredoc_delimiter) == 0) {
-                    break; // Exit right away, no extra prompt will be printed!
-                }
-
-                // Write to the pipe
-                write(heredoc_fd[1], buffer, strlen(buffer));
-                write(heredoc_fd[1], "\n", 1);
-            }
-
-            // Restore the default behavior for SIGINT after reading heredoc input
-            signal(SIGINT, SIG_IGN);
-
-            // Close the write end in the parent so the reader doesn't hang
-            close(heredoc_fd[1]);
         }
+
+        sigset_t block, old;
+        sigemptyset(&block);
+        sigaddset(&block, SIGCHLD);
+        sigprocmask(SIG_BLOCK, &block, &old);
 
         pid_t pid = fork();
         
-        if(pid == 0) {
+        if (pid < 0) {
+            perror("myshell: fork failed");
+            sigprocmask(SIG_SETMASK, &old, nullptr);
+            if (heredoc_fd != -1) close(heredoc_fd);
+            return 0; // return to the prompt line
+        }
+        else if(pid == 0) {
             if (command->output_filename != nullptr) {
                 int fd;
 
@@ -144,9 +169,9 @@ int execute_command(Command* command) {
                 close(fd);
             }
 
-            if (has_heredoc) {
-                dup2(heredoc_fd[0], STDIN_FILENO);
-                close(heredoc_fd[0]);
+            if (heredoc_fd != -1) {
+                dup2(heredoc_fd, STDIN_FILENO);
+                close(heredoc_fd);
             }
 
             if (command->is_background) {
@@ -157,21 +182,29 @@ int execute_command(Command* command) {
                 signal(SIGINT, SIG_DFL);
             }
 
+            sigprocmask(SIG_SETMASK, &old, nullptr);
+
             //child - execute command
             execvp(command->argv[0], command->argv);
 
             perror("myshell");
             exit(EXIT_FAILURE);
-        } else if(pid > 0) {            
+        } else if(pid > 0) {  
+            if (heredoc_fd != -1) {
+                close(heredoc_fd);
+            }
+
             if (command->is_background) {
                 // Background process: print the PID and don't block waiting for it
                 printf("[%d]\n", pid);
                 fflush(stdout); // Ensure the output is printed immediately
+                sigprocmask(SIG_SETMASK, &old, nullptr);
             } else {
                 // Foreground process: block and wait for completion
-                int status;
+                int status = 0;
                 pid_t terminated_pid = waitpid(pid, &status, 0);
-
+                sigprocmask(SIG_SETMASK, &old, nullptr);
+                
                 if (WIFSIGNALED(status)) {
                     // Child was abnormally terminated by a signal
                     int signal_num = WTERMSIG(status);
@@ -194,6 +227,24 @@ int execute_pipeline(Pipeline* pipeline) {
         return execute_command(&pipeline->commands[0]);
     }
 
+    // read all heredocs first, in the parent, before forking anything
+    int heredoc_fds[pipeline->command_count];
+    for (int i = 0; i < pipeline->command_count; ++i) {
+        heredoc_fds[i] = -1;
+    }
+    for (int i = 0; i < pipeline->command_count; ++i) {
+        if (pipeline->commands[i].heredoc_delimiter != nullptr) {
+            heredoc_fds[i] = read_heredoc(pipeline->commands[i].heredoc_delimiter);
+            if (heredoc_fds[i] == -1) {
+                close_heredocs(heredoc_fds, pipeline->command_count);
+                return 0;   // Ctrl+C / Ctrl+D / error - don't run the pipeline
+            }
+        }
+    }
+
+    pid_t pids[pipeline->command_count];
+    int started = 0;
+
     int num_pipes = pipeline->command_count - 1;
     // all pipes' file descriptors
     int pipe_fds[2 * num_pipes];
@@ -201,8 +252,10 @@ int execute_pipeline(Pipeline* pipeline) {
     // create all pipes
     for (int i = 0; i < num_pipes; i++) {
         if (pipe(pipe_fds + i * 2) < 0) {
-            perror("myshell: pipe error");
-            return -1;
+            perror("myshell: pipe failed");
+            for (int j = 0; j < i * 2; j++) close(pipe_fds[j]);
+            close_heredocs(heredoc_fds, pipeline->command_count);
+            return 0;
         }
     }
 
@@ -210,7 +263,11 @@ int execute_pipeline(Pipeline* pipeline) {
     for (int i = 0; i < pipeline->command_count; ++i)
     {
         pid = fork();
-        if (pid == 0) {
+        if(pid < 0) {
+            perror("myshell: fork failed");
+            break;
+        }
+        else if (pid == 0) {  
             // handle the input
             if (pipeline->commands[i].input_filename != nullptr) {
                 // direction for input file 
@@ -224,6 +281,11 @@ int execute_pipeline(Pipeline* pipeline) {
             } else if (i > 0) {
                 // if there isn't file - take last command as input
                 dup2(pipe_fds[(i - 1) * 2], STDIN_FILENO);
+            }
+
+            // a heredoc overrides any other input (like in bash)
+            if (heredoc_fds[i] != -1) {
+                dup2(heredoc_fds[i], STDIN_FILENO);
             }
 
             // handle output
@@ -258,10 +320,20 @@ int execute_pipeline(Pipeline* pipeline) {
                 close(pipe_fds[j]);
             }
 
+            close_heredocs(heredoc_fds, pipeline->command_count);
+
             // run the commands
-            execvp(pipeline->commands[i].argv[0], pipeline->commands[i].argv);
-            perror("myshell: exec error");
-            exit(EXIT_FAILURE);
+            if(is_buitlin(pipeline->commands[i].argv[0])) {
+                int code = execute_builtin(&pipeline->commands[i].argv[0]);
+                fflush(stdout);
+                exit(code == 99 ? 0 : code);
+            } else {
+                execvp(pipeline->commands[i].argv[0], pipeline->commands[i].argv);
+                perror("myshell: exec error");
+                exit(EXIT_FAILURE);
+            }
+        } else {
+            pids[started++] = pid;
         }
     }
 
@@ -270,21 +342,28 @@ int execute_pipeline(Pipeline* pipeline) {
         close(pipe_fds[j]);
     }
 
+    close_heredocs(heredoc_fds, pipeline->command_count);
+
     if (pipeline->is_background) {
         // Background process: print the PID and don't block waiting for it
-        printf("[%d]\n", pid);
-        fflush(stdout); // Ensure the output is printed immediately
+        if(started > 0) {
+            printf("[%d]\n", pids[started - 1]);
+            fflush(stdout); // Ensure the output is printed immediately
+        }
     } else {
+
         // wait for child proccess
-        for (int j = 0; j < pipeline->command_count; j++) {
+        for (int j = 0; j < started; j++) {
             int status;
-            pid_t terminated_pid = waitpid(-1, &status, 0);
+            pid_t terminated_pid = waitpid(pids[j], &status, 0);
+            if (terminated_pid == -1) {
+                continue;
+            }
 
             if (WIFSIGNALED(status)) {
                 // Child was abnormally terminated by a signal
                 int signal_num = WTERMSIG(status);
                 printf("[Parent] Child %d was killed by signal: %d\n", terminated_pid, signal_num);
-                return 0;
             }
             
         }

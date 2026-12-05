@@ -8,7 +8,13 @@ void sigchld_handler(int sig) {
 }
 
 int main() {
-    chdir(getenv("HOME"));
+    const char* home = getenv("HOME");
+    if(home == nullptr) {
+        fprintf(stderr, "myshell: warning: HOME is not set, staying in the current directory");
+    } else {
+        chdir(home);
+    }
+
 
     signal(SIGINT, SIG_IGN);   // prevent the shell from being interrupted by Ctrl+C
     signal(SIGTSTP, SIG_IGN);  // prevent the shell from being interrupted by Ctrl+Z
