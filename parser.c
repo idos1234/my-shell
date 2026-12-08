@@ -459,10 +459,7 @@ BackgroundJob parse_background_job(char *str) {
     BackgroundJob bg_job = {0};
 
     // calculate how many background jobs there are
-    bg_job.pipeline_count = count_number_of_background_jobs(str);
-    if(bg_job.pipeline_count == 0) {
-        bg_job.pipeline_count = count_number_of_pipelines(str) + 1; // At least one job if no '&' is found
-    }
+    bg_job.pipeline_count = count_number_of_background_jobs(str) + 1;
 
     // get all the background job arrays
     bg_job.pipelines = (Pipeline*)calloc(bg_job.pipeline_count + 1, sizeof(Pipeline));
@@ -549,11 +546,6 @@ void enableRawMode() {
      */
     raw.c_iflag &= ~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
 
-    /*
-     * Output Flags (c_oflag):
-     * OPOST: Turn off all output processing (like converting \n to \r\n)
-     */
-    raw.c_oflag &= ~(OPOST);
 
     /*
      * Control Flags (c_cflag):
