@@ -21,8 +21,13 @@ int execute_cd(char ** argv) {
     }
 
     if(argv[1] == nullptr || !strcmp(argv[1], "~")) {
-        if(chdir(getenv("HOME")) != 0) {
-            printf("cd: HOME is not set");
+        const char* home = getenv("HOME");
+        if (home == nullptr) {
+            fprintf(stderr, "cd: HOME is not set\n");
+            return 0;
+        }
+        if (chdir(home) != 0) {
+            perror("cd");
         }
         return 0;
     }
