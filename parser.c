@@ -681,6 +681,8 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
         const char* path_env = getenv("PATH");
         char* path = path_env ? strdup(path_env) : nullptr;;
         if(!path) {
+            free(dir);
+            free(word);
             freeAutocompleteResult(auto_complete_result);
             return nullptr;
         }
@@ -697,6 +699,8 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
         char** dirs = calloc(num_of_dirs, sizeof(char*));
         if(!dirs) {
             free(path);
+            free(dir);
+            free(word);
             freeAutocompleteResult(auto_complete_result);
             return nullptr;
         }
@@ -743,18 +747,9 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
             DIR* pdir = opendir(dirs[i]);
 
             if(pdir == nullptr) {
-                for (int j = i; j < num_of_dirs; ++j)
-                {
-                    if (dirs[j] != NULL) {
-                        free(dirs[j]);
-                        dirs[j] = NULL;
-                    }
-                }
-                free(word);
-                free(dirs);
-                free(path);
-                freeAutocompleteResult(auto_complete_result);
-                return nullptr;
+                free(dirs[i]);
+                dirs[i] = NULL;
+                continue;
             }
 
             struct dirent *entry;
