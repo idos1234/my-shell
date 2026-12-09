@@ -144,4 +144,4 @@ Use the shell as usual (tab completion, pipes, here-documents, background jobs) 
 
 ## License
 
-Add a license of your choice (for example MIT) here.
+MIT License. See [LICENSE](LICENSE).
