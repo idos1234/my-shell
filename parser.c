@@ -459,10 +459,7 @@ BackgroundJob parse_background_job(char *str) {
     BackgroundJob bg_job = {0};
 
     // calculate how many background jobs there are
-    bg_job.pipeline_count = count_number_of_background_jobs(str);
-    if(bg_job.pipeline_count == 0) {
-        bg_job.pipeline_count = count_number_of_pipelines(str) + 1; // At least one job if no '&' is found
-    }
+    bg_job.pipeline_count = count_number_of_background_jobs(str) + 1;
 
     // get all the background job arrays
     bg_job.pipelines = (Pipeline*)calloc(bg_job.pipeline_count + 1, sizeof(Pipeline));
@@ -478,7 +475,7 @@ BackgroundJob parse_background_job(char *str) {
     while (str[i] != '\0') {
         if (str[i] == '&') {
             // get sub string until &
-            int len = i - start_index - 1;
+            int len = i - start_index;
             char *sub_cmd_str = (char*)malloc(len + 1);
             strncpy(sub_cmd_str, str + start_index, len);
             sub_cmd_str[len] = '\0';
@@ -488,6 +485,8 @@ BackgroundJob parse_background_job(char *str) {
 
             if (strlen(sub_cmd_str) == 0) {
                 free(sub_cmd_str);
+                start_index = i + 1;
+                i++;
                 continue;
             }
 
@@ -499,8 +498,9 @@ BackgroundJob parse_background_job(char *str) {
             ++background_job_idx;
             start_index = i + 1;
         }
-        i++;
+        ++i;
     }
+    
 
     if(i > start_index) {
         // handle the last background job
@@ -546,11 +546,6 @@ void enableRawMode() {
      */
     raw.c_iflag &= ~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
 
-    /*
-     * Output Flags (c_oflag):
-     * OPOST: Turn off all output processing (like converting \n to \r\n)
-     */
-    raw.c_oflag &= ~(OPOST);
 
     /*
      * Control Flags (c_cflag):
@@ -585,6 +580,8 @@ void enableRawMode() {
 // Handle tab autocomplete
 AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
     AutocompleteResult* auto_complete_result = calloc(1, sizeof(AutocompleteResult));
+    if (auto_complete_result == nullptr) return nullptr;
+
     auto_complete_result->count = 0;
     auto_complete_result->input_word_length = 0;
     auto_complete_result->matches = nullptr;
@@ -681,7 +678,14 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
 
         closedir(pdir);
     } else {
-        char* path = strdup(getenv("PATH"));
+        const char* path_env = getenv("PATH");
+        char* path = path_env ? strdup(path_env) : nullptr;;
+        if(!path) {
+            free(dir);
+            free(word);
+            freeAutocompleteResult(auto_complete_result);
+            return nullptr;
+        }
         int num_of_dirs = 1;
 
         //get all directories in the PATH variable
@@ -695,6 +699,8 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
         char** dirs = calloc(num_of_dirs, sizeof(char*));
         if(!dirs) {
             free(path);
+            free(dir);
+            free(word);
             freeAutocompleteResult(auto_complete_result);
             return nullptr;
         }
@@ -741,18 +747,9 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
             DIR* pdir = opendir(dirs[i]);
 
             if(pdir == nullptr) {
-                for (int j = i; j < num_of_dirs; ++j)
-                {
-                    if (dirs[j] != NULL) {
-                        free(dirs[j]);
-                        dirs[j] = NULL;
-                    }
-                }
-                free(word);
-                free(dirs);
-                free(path);
-                freeAutocompleteResult(auto_complete_result);
-                return nullptr;
+                free(dirs[i]);
+                dirs[i] = NULL;
+                continue;
             }
 
             struct dirent *entry;
