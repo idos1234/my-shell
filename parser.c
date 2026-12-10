@@ -326,7 +326,7 @@ Command parse_command(char* str) {
     command.argc = count_number_of_commands(str);
 
     // get all the argv
-    command.argv = (char**)malloc((command.argc + 1) * sizeof(char*));
+    command.argv = (char**)calloc(command.argc + 1, sizeof(char*));
     if(!command.argv) {
         clear_command(&command);
         return command;
@@ -378,6 +378,15 @@ Command parse_command(char* str) {
     return command;
 }
 
+// Helper function to finalize command parsing and check for validity
+static bool finish_command(Command* cmd, bool is_background) {
+    if (cmd->argv == nullptr || cmd->argv[0] == nullptr) return false;
+    if (check_for_environment_variables(cmd) != 0) return false;
+    if (is_background) cmd->is_background = true;
+    if (check_for_redirect(cmd) != 0) return false;
+    return cmd->argc > 0 && cmd->argv[0] != nullptr;
+}
+
 Pipeline parse_pipeline(char *str, bool is_background) {
     // create pipeline obj
     Pipeline pipeline = {0};
@@ -389,7 +398,7 @@ Pipeline parse_pipeline(char *str, bool is_background) {
     pipeline.command_count = count_number_of_pipelines(str) + 1;
 
     // get all the commands array
-    pipeline.commands = (Command*)malloc((pipeline.command_count + 1) * sizeof(Command));
+    pipeline.commands = (Command*)calloc(pipeline.command_count + 1, sizeof(Command));
     if(!pipeline.commands) {
         clear_pipeline(&pipeline);
         return pipeline;
@@ -412,7 +421,10 @@ Pipeline parse_pipeline(char *str, bool is_background) {
             
             // parse the current command
             pipeline.commands[cmd_idx] = parse_command(sub_cmd_str);
-            if(check_for_environment_variables(&pipeline.commands[cmd_idx]) != 0) {
+            // check if the command is valid
+            if (!finish_command(&pipeline.commands[cmd_idx], is_background)) {
+                fprintf(stderr, "myshell: syntax error: missing command\n");
+                free(sub_cmd_str);
                 clear_pipeline(&pipeline);
                 return pipeline;
             }
@@ -441,7 +453,9 @@ Pipeline parse_pipeline(char *str, bool is_background) {
     
     remove_extra_spaces(sub_cmd_str);
     pipeline.commands[cmd_idx] = parse_command(sub_cmd_str);
-    if(check_for_environment_variables(&pipeline.commands[cmd_idx]) != 0) {
+    if (!finish_command(&pipeline.commands[cmd_idx], is_background)) {
+        fprintf(stderr, "myshell: syntax error: missing command\n");
+        free(sub_cmd_str);
         clear_pipeline(&pipeline);
         return pipeline;
     }
