@@ -648,8 +648,9 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
         memcpy(word, command + slash_index + 1, length - slash_index);
 
         // copy the directory
-        dir = (char*)calloc(slash_index + 1, sizeof(char));
-        memcpy(dir, command, slash_index);
+        size_t dir_len = (slash_index == 0) ? 1 : (size_t)slash_index;
+        dir = (char*)calloc(dir_len + 1, sizeof(char));
+        memcpy(dir, command, dir_len);
     }
     free(command);
 
