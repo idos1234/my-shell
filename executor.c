@@ -80,6 +80,7 @@ int read_heredoc(const char* delimiter) {
         fflush(stdout);
 
         if (fgets(buffer, sizeof(buffer), stdin) == nullptr) {
+            clearerr(stdin); // clear the error state of stdin
             printf("\n");
             ok = false;
             break;
