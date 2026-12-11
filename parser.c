@@ -1001,32 +1001,20 @@ bool read_user_input() {
                         }
                     } 
                     else if (seq[1] == 'B') {
-                        // arrow down
-                        if (history_index <= history_count - 1) {
+                        if (history_index < history_count) {
                             ++history_index;
+                            // if history_index is equal to history_count, it means we are at the end of the history and should show an empty line
+                            const char* text = (history_index == history_count) ? "" : history[history_index];
 
-                            // clear the current line
+                            // clear the current line and print the prompt with the new command
                             printf("\33[2K\r");
-                            // print the prompt and the command from history
-                            printf("myshell:%s$ %s", dest, history[history_index]);
+                            printf("myshell:%s$ %s", dest, text);
                             fflush(stdout);
 
-                            // update the input buffer with the previous command
-                            strncpy(input, history[history_index], MAX_INPUT_SIZE);
-                            len = strlen(history[history_index]);
+                            strncpy(input, text, MAX_INPUT_SIZE - 1);
+                            input[MAX_INPUT_SIZE - 1] = '\0';
+                            len = strlen(input);
                             cursor_index = len;
-                        } else {
-                            history_index = history_count;
-
-                            // clear the current line
-                            printf("\33[2K\r");
-                            // print the prompt and an empty line
-                            printf("myshell:%s$ ", dest);
-                            fflush(stdout);
-
-                            // reset the input buffer
-                            memset(input, 0, MAX_INPUT_SIZE);
-                            len = 0;
                         }
                     }
                     else if (seq[1] == 'C') {
