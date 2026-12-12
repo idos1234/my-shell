@@ -95,8 +95,8 @@ int check_for_redirect(Command* command) {
         if(!strcmp(command->argv[i], ">")) {
             //check if file exists
             if(i == (command->argc - 1)) {
-                perror("redirect: no file found");
-                return 0;
+                fprintf(stderr, "myshell: syntax error: missing file name after '>'\n");
+                return -1;
             }
             //clear previous file
             if(command->output_filename) {
@@ -138,8 +138,8 @@ int check_for_redirect(Command* command) {
         else if(!strcmp(command->argv[i], "<")) {
             //check if file exists
             if(i == (command->argc - 1)) {
-                perror("redirect: no file found");
-                return 0;
+                fprintf(stderr, "myshell: syntax error: missing file name after '<'\n");
+                return -1;
             }
             //clear previous file
             if(command->input_filename) {
@@ -178,8 +178,8 @@ int check_for_redirect(Command* command) {
         else if(!strcmp(command->argv[i], ">>")) {
             //check if file exists
             if(i == (command->argc - 1)) {
-                perror("redirect: no file found");
-                return 0;
+                fprintf(stderr, "myshell: syntax error: missing file name after '>>'\n");
+                return -1;
             }
             //clear previous file
             if(command->output_filename) {
@@ -220,8 +220,8 @@ int check_for_redirect(Command* command) {
         // check for input - heredoc redirection
         else if(!strcmp(command->argv[i], "<<")) {
             if (i == (command->argc - 1)) {
-                perror("redirect: no delimiter found");
-                return 0;
+                fprintf(stderr, "myshell: syntax error: missing delimiter after '<<'\n");
+                return -1;
             }
 
             // Clear previous delimiter if exists
@@ -380,11 +380,18 @@ Command parse_command(char* str) {
 
 // Helper function to finalize command parsing and check for validity
 static bool finish_command(Command* cmd, bool is_background) {
-    if (cmd->argv == nullptr || cmd->argv[0] == nullptr) return false;
+    if (cmd->argv == nullptr || cmd->argv[0] == nullptr) {
+        fprintf(stderr, "myshell: syntax error: missing command\n");
+        return false;
+    }
     if (check_for_environment_variables(cmd) != 0) return false;
     if (is_background) cmd->is_background = true;
     if (check_for_redirect(cmd) != 0) return false;
-    return cmd->argc > 0 && cmd->argv[0] != nullptr;
+    if (cmd->argc == 0 || cmd->argv[0] == nullptr) {
+        fprintf(stderr, "myshell: syntax error: missing command\n");
+        return false;
+    }
+    return true;
 }
 
 Pipeline parse_pipeline(char *str, bool is_background) {
@@ -423,7 +430,6 @@ Pipeline parse_pipeline(char *str, bool is_background) {
             pipeline.commands[cmd_idx] = parse_command(sub_cmd_str);
             // check if the command is valid
             if (!finish_command(&pipeline.commands[cmd_idx], is_background)) {
-                fprintf(stderr, "myshell: syntax error: missing command\n");
                 free(sub_cmd_str);
                 clear_pipeline(&pipeline);
                 return pipeline;
@@ -454,7 +460,6 @@ Pipeline parse_pipeline(char *str, bool is_background) {
     remove_extra_spaces(sub_cmd_str);
     pipeline.commands[cmd_idx] = parse_command(sub_cmd_str);
     if (!finish_command(&pipeline.commands[cmd_idx], is_background)) {
-        fprintf(stderr, "myshell: syntax error: missing command\n");
         free(sub_cmd_str);
         clear_pipeline(&pipeline);
         return pipeline;
