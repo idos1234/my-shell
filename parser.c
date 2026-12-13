@@ -1109,7 +1109,7 @@ bool read_user_input() {
     remove_extra_spaces(input);
 
     // Store the command in history if it's not empty
-    if (len > 1) {
+    if (input[0] != '\0') {
         if (history_count < 100) {
             strncpy(history[history_count], input, MAX_INPUT_SIZE);
             history[history_count][MAX_INPUT_SIZE - 1] = '\0';
