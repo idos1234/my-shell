@@ -95,8 +95,8 @@ int check_for_redirect(Command* command) {
         if(!strcmp(command->argv[i], ">")) {
             //check if file exists
             if(i == (command->argc - 1)) {
-                perror("redirect: no file found");
-                return 0;
+                fprintf(stderr, "myshell: syntax error: missing file name after '>'\n");
+                return -1;
             }
             //clear previous file
             if(command->output_filename) {
@@ -138,8 +138,8 @@ int check_for_redirect(Command* command) {
         else if(!strcmp(command->argv[i], "<")) {
             //check if file exists
             if(i == (command->argc - 1)) {
-                perror("redirect: no file found");
-                return 0;
+                fprintf(stderr, "myshell: syntax error: missing file name after '<'\n");
+                return -1;
             }
             //clear previous file
             if(command->input_filename) {
@@ -178,8 +178,8 @@ int check_for_redirect(Command* command) {
         else if(!strcmp(command->argv[i], ">>")) {
             //check if file exists
             if(i == (command->argc - 1)) {
-                perror("redirect: no file found");
-                return 0;
+                fprintf(stderr, "myshell: syntax error: missing file name after '>>'\n");
+                return -1;
             }
             //clear previous file
             if(command->output_filename) {
@@ -220,8 +220,8 @@ int check_for_redirect(Command* command) {
         // check for input - heredoc redirection
         else if(!strcmp(command->argv[i], "<<")) {
             if (i == (command->argc - 1)) {
-                perror("redirect: no delimiter found");
-                return 0;
+                fprintf(stderr, "myshell: syntax error: missing delimiter after '<<'\n");
+                return -1;
             }
 
             // Clear previous delimiter if exists
@@ -326,7 +326,7 @@ Command parse_command(char* str) {
     command.argc = count_number_of_commands(str);
 
     // get all the argv
-    command.argv = (char**)malloc((command.argc + 1) * sizeof(char*));
+    command.argv = (char**)calloc(command.argc + 1, sizeof(char*));
     if(!command.argv) {
         clear_command(&command);
         return command;
@@ -378,6 +378,22 @@ Command parse_command(char* str) {
     return command;
 }
 
+// Helper function to finalize command parsing and check for validity
+static bool finish_command(Command* cmd, bool is_background) {
+    if (cmd->argv == nullptr || cmd->argv[0] == nullptr) {
+        fprintf(stderr, "myshell: syntax error: missing command\n");
+        return false;
+    }
+    if (check_for_environment_variables(cmd) != 0) return false;
+    if (is_background) cmd->is_background = true;
+    if (check_for_redirect(cmd) != 0) return false;
+    if (cmd->argc == 0 || cmd->argv[0] == nullptr) {
+        fprintf(stderr, "myshell: syntax error: missing command\n");
+        return false;
+    }
+    return true;
+}
+
 Pipeline parse_pipeline(char *str, bool is_background) {
     // create pipeline obj
     Pipeline pipeline = {0};
@@ -389,7 +405,7 @@ Pipeline parse_pipeline(char *str, bool is_background) {
     pipeline.command_count = count_number_of_pipelines(str) + 1;
 
     // get all the commands array
-    pipeline.commands = (Command*)malloc((pipeline.command_count + 1) * sizeof(Command));
+    pipeline.commands = (Command*)calloc(pipeline.command_count + 1, sizeof(Command));
     if(!pipeline.commands) {
         clear_pipeline(&pipeline);
         return pipeline;
@@ -412,7 +428,9 @@ Pipeline parse_pipeline(char *str, bool is_background) {
             
             // parse the current command
             pipeline.commands[cmd_idx] = parse_command(sub_cmd_str);
-            if(check_for_environment_variables(&pipeline.commands[cmd_idx]) != 0) {
+            // check if the command is valid
+            if (!finish_command(&pipeline.commands[cmd_idx], is_background)) {
+                free(sub_cmd_str);
                 clear_pipeline(&pipeline);
                 return pipeline;
             }
@@ -441,7 +459,8 @@ Pipeline parse_pipeline(char *str, bool is_background) {
     
     remove_extra_spaces(sub_cmd_str);
     pipeline.commands[cmd_idx] = parse_command(sub_cmd_str);
-    if(check_for_environment_variables(&pipeline.commands[cmd_idx]) != 0) {
+    if (!finish_command(&pipeline.commands[cmd_idx], is_background)) {
+        free(sub_cmd_str);
         clear_pipeline(&pipeline);
         return pipeline;
     }
@@ -493,8 +512,14 @@ BackgroundJob parse_background_job(char *str) {
             // parse the current background job
             bg_job.pipelines[background_job_idx].is_background = true;
             bg_job.pipelines[background_job_idx] = parse_pipeline(sub_cmd_str, true);
-
             free(sub_cmd_str);
+
+            // parse_pipeline leaves command_count == 0 after a syntax error
+            if (bg_job.pipelines[background_job_idx].command_count == 0) {
+                bg_job.has_syntax_error = true;
+                return bg_job;
+            }
+
             ++background_job_idx;
             start_index = i + 1;
         }
@@ -512,6 +537,11 @@ BackgroundJob parse_background_job(char *str) {
         remove_extra_spaces(sub_cmd_str);
         bg_job.pipelines[background_job_idx] = parse_pipeline(sub_cmd_str, false);
         free(sub_cmd_str);
+
+
+        if (bg_job.pipelines[background_job_idx].command_count == 0) {
+            bg_job.has_syntax_error = true;
+        }
     }
     
     return bg_job;
@@ -532,7 +562,11 @@ void enableRawMode() {
     }
 
     // Register clean-up function to restore settings on exit
-    atexit(disableRawMode);
+    static bool atexit_registered = false;
+    if (!atexit_registered) {
+        atexit(disableRawMode);
+        atexit_registered = true;
+    }
 
     struct termios raw = orig_termios;
 
@@ -634,8 +668,9 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
         memcpy(word, command + slash_index + 1, length - slash_index);
 
         // copy the directory
-        dir = (char*)calloc(slash_index + 1, sizeof(char));
-        memcpy(dir, command, slash_index);
+        size_t dir_len = (slash_index == 0) ? 1 : (size_t)slash_index;
+        dir = (char*)calloc(dir_len + 1, sizeof(char));
+        memcpy(dir, command, dir_len);
     }
     free(command);
 
@@ -986,32 +1021,20 @@ bool read_user_input() {
                         }
                     } 
                     else if (seq[1] == 'B') {
-                        // arrow down
-                        if (history_index <= history_count - 1) {
+                        if (history_index < history_count) {
                             ++history_index;
+                            // if history_index is equal to history_count, it means we are at the end of the history and should show an empty line
+                            const char* text = (history_index == history_count) ? "" : history[history_index];
 
-                            // clear the current line
+                            // clear the current line and print the prompt with the new command
                             printf("\33[2K\r");
-                            // print the prompt and the command from history
-                            printf("myshell:%s$ %s", dest, history[history_index]);
+                            printf("myshell:%s$ %s", dest, text);
                             fflush(stdout);
 
-                            // update the input buffer with the previous command
-                            strncpy(input, history[history_index], MAX_INPUT_SIZE);
-                            len = strlen(history[history_index]);
+                            strncpy(input, text, MAX_INPUT_SIZE - 1);
+                            input[MAX_INPUT_SIZE - 1] = '\0';
+                            len = strlen(input);
                             cursor_index = len;
-                        } else {
-                            history_index = history_count;
-
-                            // clear the current line
-                            printf("\33[2K\r");
-                            // print the prompt and an empty line
-                            printf("myshell:%s$ ", dest);
-                            fflush(stdout);
-
-                            // reset the input buffer
-                            memset(input, 0, MAX_INPUT_SIZE);
-                            len = 0;
                         }
                     }
                     else if (seq[1] == 'C') {
@@ -1090,7 +1113,7 @@ bool read_user_input() {
     remove_extra_spaces(input);
 
     // Store the command in history if it's not empty
-    if (len > 1) {
+    if (input[0] != '\0') {
         if (history_count < 100) {
             strncpy(history[history_count], input, MAX_INPUT_SIZE);
             history[history_count][MAX_INPUT_SIZE - 1] = '\0';
@@ -1113,6 +1136,12 @@ bool read_user_input() {
     if (bg_job.pipelines == nullptr) {
         clear_background_job(&bg_job);
         return false;
+    }
+
+    // a syntax error anywhere in the line cancels the whole line (like bash)
+    if (bg_job.has_syntax_error) {
+        clear_background_job(&bg_job);
+        return true;
     }
 
     int code = execute_background_job(&bg_job);

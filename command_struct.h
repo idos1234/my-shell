@@ -22,6 +22,7 @@ typedef struct {
 typedef struct {
     Pipeline* pipelines;
     int pipeline_count;
+    bool has_syntax_error;
 } BackgroundJob;
 
 void clear_command(Command* command);
