@@ -173,7 +173,8 @@ gcc -Wall -Wextra -std=gnu2x -g -O0 -fsanitize=address,undefined -o my_shell_asa
 ./my_shell_asan
 ```
 
-To test the history limit, run more than 100 commands, then press ↑ once and ↓ twice.
+To test the history limit, run `echo 1` ... `echo 105`, then press ↑ 100 times:
+the line shows `echo 6`, the oldest command that is still kept.
 
 ## Checking for memory leaks
 
