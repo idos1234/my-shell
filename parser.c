@@ -562,7 +562,11 @@ void enableRawMode() {
     }
 
     // Register clean-up function to restore settings on exit
-    atexit(disableRawMode);
+    static bool atexit_registered = false;
+    if (!atexit_registered) {
+        atexit(disableRawMode);
+        atexit_registered = true;
+    }
 
     struct termios raw = orig_termios;
 

@@ -166,7 +166,7 @@ int execute_command(Command* command) {
                 }
                 if (fd < 0) {
                     perror("myshell: open error");
-                    exit(EXIT_FAILURE);
+                    _exit(EXIT_FAILURE);
                 }
                 // set stdout - the file
                 dup2(fd, STDOUT_FILENO);
@@ -177,7 +177,7 @@ int execute_command(Command* command) {
                 int fd = open(command->input_filename, O_RDONLY, 0644);
                 if (fd < 0) {
                     perror("myshell: open error");
-                    exit(EXIT_FAILURE);
+                    _exit(EXIT_FAILURE);
                 }
                 // set stdout - the file
                 dup2(fd, STDIN_FILENO);
@@ -207,7 +207,7 @@ int execute_command(Command* command) {
             execvp(command->argv[0], command->argv);
 
             perror("myshell");
-            exit(EXIT_FAILURE);
+            _exit(EXIT_FAILURE);
         } else if(pid > 0) {  
             if (heredoc_fd != -1) {
                 close(heredoc_fd);
@@ -293,7 +293,7 @@ int execute_pipeline(Pipeline* pipeline) {
                 int fd_in = open(pipeline->commands[i].input_filename, O_RDONLY);
                 if (fd_in < 0) {
                     perror("myshell: open input error");
-                    exit(EXIT_FAILURE);
+                    _exit(EXIT_FAILURE);
                 }
                 dup2(fd_in, STDIN_FILENO);
                 close(fd_in);
@@ -323,7 +323,7 @@ int execute_pipeline(Pipeline* pipeline) {
                 }
                 if (fd_out < 0) {
                     perror("myshell: open output error");
-                    exit(EXIT_FAILURE);
+                    _exit(EXIT_FAILURE);
                 }
                 dup2(fd_out, STDOUT_FILENO);
                 close(fd_out);
@@ -351,11 +351,11 @@ int execute_pipeline(Pipeline* pipeline) {
             if(is_buitlin(pipeline->commands[i].argv[0])) {
                 int code = execute_builtin(&pipeline->commands[i].argv[0]);
                 fflush(stdout);
-                exit(code == 99 ? 0 : code);
+                _exit(code == 99 ? 0 : code);
             } else {
                 execvp(pipeline->commands[i].argv[0], pipeline->commands[i].argv);
                 perror("myshell: exec error");
-                exit(EXIT_FAILURE);
+                _exit(EXIT_FAILURE);
             }
         } else {
             pids[started++] = pid;
