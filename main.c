@@ -10,7 +10,7 @@ void sigchld_handler(int sig) {
 int main() {
     const char* home = getenv("HOME");
     if(home == nullptr) {
-        fprintf(stderr, "myshell: warning: HOME is not set, staying in the current directory");
+        fprintf(stderr, "myshell: warning: HOME is not set, staying in the current directory\n");
     } else {
         chdir(home);
     }
