@@ -119,6 +119,15 @@ void close_heredocs(int* fds, int n) {
     }
 }
 
+// Detach the standard input by redirecting it to /dev/null
+static void detach_stdin(void) {
+    int fd = open("/dev/null", O_RDONLY);
+    if (fd >= 0) {
+        dup2(fd, STDIN_FILENO);
+        close(fd);
+    }
+}
+
 int execute_command(Command* command) {
     if(is_buitlin(command->argv[0])) {
         return execute_builtin(command->argv);
@@ -178,6 +187,10 @@ int execute_command(Command* command) {
             if (heredoc_fd != -1) {
                 dup2(heredoc_fd, STDIN_FILENO);
                 close(heredoc_fd);
+            }
+
+            if (command->is_background && command->input_filename == nullptr && heredoc_fd == -1) {
+                detach_stdin();
             }
 
             if (command->is_background) {
@@ -292,6 +305,12 @@ int execute_pipeline(Pipeline* pipeline) {
             // a heredoc overrides any other input (like in bash)
             if (heredoc_fds[i] != -1) {
                 dup2(heredoc_fds[i], STDIN_FILENO);
+            }
+
+            // the first command of a background pipeline must not read the terminal
+            if (i == 0 && pipeline->commands[0].is_background
+                && pipeline->commands[0].input_filename == nullptr && heredoc_fds[0] == -1) {
+                detach_stdin();
             }
 
             // handle output

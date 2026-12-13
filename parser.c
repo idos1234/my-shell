@@ -512,8 +512,14 @@ BackgroundJob parse_background_job(char *str) {
             // parse the current background job
             bg_job.pipelines[background_job_idx].is_background = true;
             bg_job.pipelines[background_job_idx] = parse_pipeline(sub_cmd_str, true);
-
             free(sub_cmd_str);
+
+            // parse_pipeline leaves command_count == 0 after a syntax error
+            if (bg_job.pipelines[background_job_idx].command_count == 0) {
+                bg_job.has_syntax_error = true;
+                return bg_job;
+            }
+
             ++background_job_idx;
             start_index = i + 1;
         }
@@ -531,6 +537,11 @@ BackgroundJob parse_background_job(char *str) {
         remove_extra_spaces(sub_cmd_str);
         bg_job.pipelines[background_job_idx] = parse_pipeline(sub_cmd_str, false);
         free(sub_cmd_str);
+
+
+        if (bg_job.pipelines[background_job_idx].command_count == 0) {
+            bg_job.has_syntax_error = true;
+        }
     }
     
     return bg_job;
@@ -1121,6 +1132,12 @@ bool read_user_input() {
     if (bg_job.pipelines == nullptr) {
         clear_background_job(&bg_job);
         return false;
+    }
+
+    // a syntax error anywhere in the line cancels the whole line (like bash)
+    if (bg_job.has_syntax_error) {
+        clear_background_job(&bg_job);
+        return true;
     }
 
     int code = execute_background_job(&bg_job);
