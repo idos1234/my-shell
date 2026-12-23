@@ -6,6 +6,7 @@
 typedef struct {
     char **argv;
     int argc;
+    bool* arg_quoted;
     char* output_filename;
     char* input_filename;
     bool append_output;
@@ -24,6 +25,10 @@ typedef struct {
     int pipeline_count;
     bool has_syntax_error;
 } BackgroundJob;
+
+bool init_command(Command* command, char* str);
+void init_pipeline(Pipeline* pipeline);
+void init_background_job(BackgroundJob* bg_job);
 
 void clear_command(Command* command);
 void clear_pipeline(Pipeline* pipeline);

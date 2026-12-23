@@ -318,20 +318,62 @@ int check_for_environment_variables(Command* command) {
     return 0;
 }
 
+// Function to determine the type of quotes surrounding a character in a string
+// 0 - No quotes, 1 - Single quotes, 2 - Double quotes, 3 - escaped character
+int quotes_type(char* str, int char_index) {
+    if(char_index < 0 || char_index >= strlen(str)) {
+        return -1; // Out of bounds
+    }
+
+    int index = 0;
+    char current_quote = '\0'; // No quote initially
+    int quote_index = -1; // Index of the opening quote
+    while (str[index] != '\0' && index <= char_index) {
+        if(str[index] == '\\' && str[index + 1] != '\0') {
+            if(char_index == index + 1) {
+                return 3; // escaped character
+            }
+            // Skip the next character since it's escaped
+            index += 2;
+            continue;
+        }
+        if(str[index] == '\'' || str[index] == '"') {
+            current_quote = str[index];
+            quote_index = index;
+            while (str[index] != '\0') {
+                if(current_quote == '"' && str[index] == '\\' &&
+                   (str[index + 1] == '"' || str[index + 1] == '\\' || str[index + 1] == '$')) {
+                    if(index == char_index) return 2;       // the backslash itself
+                    if(index + 1 == char_index) return 3;   // the escaped character
+                    index += 2;
+                    continue;
+                }
+
+                if(index == char_index) {
+                    return (current_quote == '"') ? 2 : 1;  // double / single quotes
+                }
+                if(str[index] == current_quote && index != quote_index) {
+                    break; // Found the closing quote
+                }
+                ++index;
+                
+            }
+            current_quote = '\0'; // Reset quote type after closing
+        }
+        ++index;
+    }
+
+    return 0;
+}
+
 Command parse_command(char* str) {    
     // create command obj
     Command command = {0};
 
-    // calculate argc
-    command.argc = count_number_of_commands(str);
-
-    // get all the argv
-    command.argv = (char**)calloc(command.argc + 1, sizeof(char*));
-    if(!command.argv) {
-        clear_command(&command);
+    // initialize command
+    if(!init_command(&command, str)) {
         return command;
     }
-    command.argv[command.argc] = nullptr;
 
     int start_index = 0;
     int end_index = 0;
