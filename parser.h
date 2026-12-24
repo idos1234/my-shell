@@ -19,6 +19,5 @@
 bool read_user_input();
 int count_number_of_commands(char* str);
 
-int quotes_type(char* str, int char_index);
 
 #endif

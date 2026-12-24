@@ -8,15 +8,6 @@ void sigchld_handler(int sig) {
 }
 
 int main() {
-    char shell_prompt[100];
-    scanf("%99[^\n]", shell_prompt); // Read the shell prompt from input
-    for (size_t i = 0; i < strlen(shell_prompt); ++i) {
-        char c = shell_prompt[i];
-        printf("%d", quotes_type(shell_prompt, i));
-    }
-
-    return 0;
-
 
     const char* home = getenv("HOME");
     if(home == nullptr) {
