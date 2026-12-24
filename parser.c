@@ -76,39 +76,47 @@ bool has_unclosed_quote(char* str) {
 }
 
 void remove_extra_spaces(char *str) {
+    char* str_copy = strdup(str);
+
     int i = 0; // Pointer to read the original string
     int j = 0; // Pointer to write the cleaned string
 
-    // 1. Skip leading spaces
-    while (str[i] == ' ') {
+    // 1. Skip leading spaces - only if they are safe
+    while (str_copy[i] == ' ' && quotes_type(str_copy, i) != 0) {
         i++;
     }
 
     // 2. Process characters and intermediate spaces
-    while (str[i] != '\0') {
-        if(str[i] == '\t') {
-            str[i] = ' ';
+    while (str_copy[i] != '\0') {
+        // Replace tabs with spaces if they are not safe
+        if(str_copy[i] == '\t' && quotes_type(str_copy, i) == 0) {
+            str_copy[i] = ' ';
         }
 
-        if (str[i] != ' ') {
+        // Copy characters - only if they are not spaces or they are safe
+        if (str_copy[i] != ' ' || quotes_type(str_copy, i) != 0) {
             // Copy non-space characters
-            str[j++] = str[i++];
+            str_copy[j++] = str_copy[i++];
         } else {
-            // When a space is hit, write exactly one space
-            str[j++] = ' ';
-            // Skip all subsequent consecutive spaces
-            while (str[i] == ' ' || str[i] == '\t') {
-                i++;
+            // When a space or unsafe is hit, keep the unsafe spaces
+            str_copy[j++] = ' ';
+            // Skip all subsequent consecutive unsafe spaces
+            while ((str_copy[i] == ' ' || str_copy[i] == '\t') && quotes_type(str_copy, i) == 0) {
+                ++i;
             }
         }
     }
 
-    // 3. Remove trailing space if it exists
-    if (j > 0 && str[j - 1] == ' ') {
-        str[j - 1] = '\0';
+    // 3. Remove trailing space if it exists and is not safe
+    if (j > 0 && str_copy[j - 1] == ' ' && quotes_type(str_copy, j - 1) == 0) {
+        str_copy[j - 1] = '\0';
     } else {
-        str[j] = '\0'; // Null-terminate the string
+        str_copy[j] = '\0'; // Null-terminate the string
     }
+
+    // Copy the cleaned string back to the original string
+    strcpy(str, str_copy);
+    free(str_copy);
 }
 
 int count_number_of_commands(char* str) {
@@ -116,7 +124,7 @@ int count_number_of_commands(char* str) {
     int count = 0;
 
     while(str[i] != '\0') {
-        if(str[i] == ' ') {
+        if(str[i] == ' ' && quotes_type(str, i) == 0) {
             ++count;
         }
 
@@ -388,6 +396,19 @@ int check_for_environment_variables(Command* command) {
     return 0;
 }
 
+bool end_buffer(char* buf, Command* command, int arg_count, bool quoted) {
+    buf[strlen(buf)] = '\0';
+    command->argv[arg_count] = malloc(strlen(buf) + 1);
+    strncpy(command->argv[arg_count], buf, strlen(buf));
+    command->argv[arg_count][strlen(buf)] = '\0';
+    if(!command->argv[arg_count]) {
+        return false;
+    }
+
+    command->arg_quoted[arg_count] = quoted;
+    return true;
+}
+
 Command parse_command(char* str) {    
     // create command obj
     Command command = {0};
@@ -397,48 +418,91 @@ Command parse_command(char* str) {
         return command;
     }
 
-    int start_index = 0;
+    int current_quote = 0;
+    bool in_arg = false;
+    bool quoted = false;
+    char* buffer = (char*) malloc(strlen(str) + 1);
+    if(!buffer) {
+        clear_command(&command);
+        return command;
+    }
+    int buf_index = 0;
+    int arg_count = 0;
+
     int end_index = 0;
-    int command_index = 0;  
-    
+
     while(str[end_index] != '\0') {
-        if(str[end_index] == ' ') {
-            int len = end_index - start_index;
-            if (len > 0) {
-                command.argv[command_index] = (char*)malloc(len + 1);
-                if(!command.argv[command_index]) {
-                    clear_command(&command);
-                    return command;
+        if(current_quote == 0) {
+            if(str[end_index] == ' ') {
+                if(in_arg) {
+                    if(!end_buffer(buffer, &command, arg_count, quoted)) {
+                        clear_command(&command);
+                        free(buffer);
+                        return command;
+                    }
+                    ++arg_count;
+                    quoted = false;
+                    in_arg = false;
+                    memset(buffer, 0, strlen(str)); 
+                    buf_index = 0;
                 }
-                strncpy(command.argv[command_index], str + start_index, len);
-                command.argv[command_index][len] = '\0'; 
-                ++command_index;
+            } else if((str[end_index] == '"' || str[end_index] == '\'')) {
+                current_quote = quotes_type(str, end_index);
+                in_arg = true;
+                quoted = true;
+            } else if(str[end_index] == '\\' && str[end_index+1] != '\0') {
+                buffer[buf_index] = str[end_index + 1];
+                buffer[++buf_index] = '\0';
+                in_arg = true;
+                quoted = true;
+                ++end_index;
+            } else {
+                buffer[buf_index] = str[end_index];
+                buffer[++buf_index] = '\0';
+                in_arg = true;
+            } 
+        } else if(current_quote == 1) {
+            if(str[end_index] == '\'') {
+                current_quote = 0;
+            } else {
+                buffer[buf_index] = str[end_index];
+                buffer[++buf_index] = '\0';
             }
-            start_index = end_index + 1;
+        } else if(current_quote == 2) {
+            if(str[end_index] == '"') {
+                current_quote = 0;
+            } else {
+                if(str[end_index] == '\\' && str[end_index+1] != '\0') {
+                    if(str[end_index+1] != '\\' && str[end_index+1] != '"' && str[end_index+1] != '$') {
+                        buffer[buf_index] = str[end_index];
+                        buffer[++buf_index] = '\0';
+                    }
+                    buffer[buf_index] = str[end_index + 1];
+                    buffer[++buf_index] = '\0';
+                    ++end_index;
+                }  else {
+                    buffer[buf_index] = str[end_index];
+                    buffer[++buf_index] = '\0';
+                }
+            }
         }
 
         ++end_index;
     }
 
-    //handle the last word in the line
-    int len = end_index - start_index;
-    if (len > 0 && command_index < command.argc) {
-        command.argv[command_index] = (char*)malloc((len + 1) * sizeof(char));
-        if(!command.argv[command_index]) {
+    if(in_arg) {
+        if(!end_buffer(buffer, &command, arg_count, quoted)) {
             clear_command(&command);
+            free(buffer);
             return command;
         }
-        
-        int len = end_index - start_index;
-
-        // Copy the substring
-        strncpy(command.argv[command_index], str + start_index, len);
-
-        // Explicitly null-terminate the destination
-        command.argv[command_index][len] = '\0';
+        ++arg_count;
+        quoted = false;
+        in_arg = false;
     }
-
-
+    free(buffer);
+    command.argc = arg_count;
+    
     return command;
 }
 
@@ -1173,9 +1237,6 @@ bool read_user_input() {
         input[strcspn(input, "\n")] = '\0';
     }
 
-    // remove the extra spaces
-    remove_extra_spaces(input);
-
     // Store the command in history if it's not empty
     if (input[0] != '\0') {
         if (history_count < 100) {
@@ -1190,6 +1251,9 @@ bool read_user_input() {
             history[99][MAX_INPUT_SIZE - 1] = '\0';
         }
     }
+
+    // remove the extra spaces
+    remove_extra_spaces(input);
     
     if (input[0] == '\0') {
         return true;
