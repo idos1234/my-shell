@@ -166,11 +166,21 @@ int count_number_of_background_jobs(char* str) {
     
 }
 
+bool is_operator(char* str) {
+    return (
+        !strcmp(str, ">") ||
+        !strcmp(str, ">>") ||
+        !strcmp(str, "<") ||
+        !strcmp(str, "<<") ||
+        !strcmp(str, "&")
+    );
+}
+
 int check_for_redirect(Command* command) {
     for (int i = 0; i < command->argc; ++i)
     {
         // check for output redirection
-        if(!strcmp(command->argv[i], ">")) {
+        if(!strcmp(command->argv[i], ">") && !command->arg_quoted[i]) {
             //check if file exists
             if(i == (command->argc - 1)) {
                 fprintf(stderr, "myshell: syntax error: missing file name after '>'\n");
@@ -179,6 +189,11 @@ int check_for_redirect(Command* command) {
             //clear previous file
             if(command->output_filename) {
                 free(command->output_filename);
+            }
+
+            if(is_operator(command->argv[i + 1]) && !command->arg_quoted[i+1]) {
+                fprintf(stderr, "myshell: syntax error: missing unexpected token after '>'\n");
+                return -1;
             }
 
             //set the new file
@@ -198,6 +213,10 @@ int check_for_redirect(Command* command) {
             for (int j = i; j <= command->argc - 2; ++j) {
                 command->argv[j] = command->argv[j + 2];
             }
+            //remove > and filename from the arg_quoted
+            for (int j = i; j <= command->argc - 3; ++j) {
+                command->arg_quoted[j] = command->arg_quoted[j + 2];
+            }
             
             command->argc = command->argc - 2;
             command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
@@ -213,7 +232,7 @@ int check_for_redirect(Command* command) {
         }
 
         // check for output redirection
-        else if(!strcmp(command->argv[i], "<")) {
+        else if(!strcmp(command->argv[i], "<") && !command->arg_quoted[i]) {
             //check if file exists
             if(i == (command->argc - 1)) {
                 fprintf(stderr, "myshell: syntax error: missing file name after '<'\n");
@@ -222,6 +241,11 @@ int check_for_redirect(Command* command) {
             //clear previous file
             if(command->input_filename) {
                 free(command->input_filename);
+            }
+
+            if(is_operator(command->argv[i + 1]) && !command->arg_quoted[i+1]) {
+                fprintf(stderr, "myshell: syntax error: missing unexpected token after '>'\n");
+                return -1;
             }
 
             //set the new file
@@ -239,6 +263,11 @@ int check_for_redirect(Command* command) {
                 command->argv[j] = command->argv[j + 2];
             }
 
+            //remove > and filename from the arg_quoted
+            for (int j = i; j <= command->argc - 3; ++j) {
+                command->arg_quoted[j] = command->arg_quoted[j + 2];
+            }
+
             command->argc = command->argc - 2;
             command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
             if(!command->argv) {
@@ -253,7 +282,7 @@ int check_for_redirect(Command* command) {
         }
 
         // check for output - append redirection
-        else if(!strcmp(command->argv[i], ">>")) {
+        else if(!strcmp(command->argv[i], ">>") && !command->arg_quoted[i]) {
             //check if file exists
             if(i == (command->argc - 1)) {
                 fprintf(stderr, "myshell: syntax error: missing file name after '>>'\n");
@@ -262,6 +291,11 @@ int check_for_redirect(Command* command) {
             //clear previous file
             if(command->output_filename) {
                 free(command->output_filename);
+            }
+
+            if(is_operator(command->argv[i + 1]) && !command->arg_quoted[i+1]) {
+                fprintf(stderr, "myshell: syntax error: missing unexpected token after '>'\n");
+                return -1;
             }
 
             //set the new file
@@ -281,6 +315,11 @@ int check_for_redirect(Command* command) {
             for (int j = i; j <= command->argc - 2; ++j) {
                 command->argv[j] = command->argv[j + 2];
             }
+
+            //remove > and filename from the arg_quoted
+            for (int j = i; j <= command->argc - 3; ++j) {
+                command->arg_quoted[j] = command->arg_quoted[j + 2];
+            }
             
             command->argc = command->argc - 2;
             command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
@@ -296,7 +335,7 @@ int check_for_redirect(Command* command) {
         }
 
         // check for input - heredoc redirection
-        else if(!strcmp(command->argv[i], "<<")) {
+        else if(!strcmp(command->argv[i], "<<") && !command->arg_quoted[i]) {
             if (i == (command->argc - 1)) {
                 fprintf(stderr, "myshell: syntax error: missing delimiter after '<<'\n");
                 return -1;
@@ -305,6 +344,11 @@ int check_for_redirect(Command* command) {
             // Clear previous delimiter if exists
             if (command->heredoc_delimiter) {
                 free(command->heredoc_delimiter);
+            }
+
+            if(is_operator(command->argv[i + 1]) && !command->arg_quoted[i+1]) {
+                fprintf(stderr, "myshell: syntax error: missing unexpected token after '>'\n");
+                return -1;
             }
 
             // Set the new delimiter and clean any hidden \r, \n, or spaces
@@ -331,6 +375,11 @@ int check_for_redirect(Command* command) {
                 command->argv[j] = command->argv[j + 2];
             }
 
+            //remove > and filename from the arg_quoted
+            for (int j = i; j <= command->argc - 3; ++j) {
+                command->arg_quoted[j] = command->arg_quoted[j + 2];
+            }
+
             command->argc = command->argc - 2;
             command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
             if (!command->argv) {
@@ -342,29 +391,6 @@ int check_for_redirect(Command* command) {
                 break;
             }
             --i;
-        }
-
-        // check for background execution
-        else if(!strcmp(command->argv[i], "&")) {
-            // Set the background execution flag
-            command->is_background = true;
-
-            // Remove the '&' from argv and adjust argc
-            free(command->argv[i]);
-
-            //remove & from the argv
-            for (int j = i; j <= command->argc - 1; ++j) {
-                command->argv[j] = command->argv[j + 1];
-            }
-            
-            command->argc = command->argc - 1;
-            command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
-            if(!command->argv) {
-                return -1;
-            }
-            command->argv[command->argc] = nullptr;
-
-            break; // No need to check further since & should be at the end
         }
     }
 
@@ -508,17 +534,13 @@ Command parse_command(char* str) {
 
 // Helper function to finalize command parsing and check for validity
 static bool finish_command(Command* cmd, bool is_background) {
-    if (cmd->argv == nullptr || cmd->argv[0] == nullptr) {
+    if (cmd->argc == 0 || cmd->argv == nullptr || cmd->argv[0] == nullptr || cmd->argv[0][0] == '\0') {
         fprintf(stderr, "myshell: syntax error: missing command\n");
         return false;
     }
     if (check_for_environment_variables(cmd) != 0) return false;
     if (is_background) cmd->is_background = true;
     if (check_for_redirect(cmd) != 0) return false;
-    if (cmd->argc == 0 || cmd->argv[0] == nullptr) {
-        fprintf(stderr, "myshell: syntax error: missing command\n");
-        return false;
-    }
     return true;
 }
 
