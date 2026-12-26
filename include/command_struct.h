@@ -6,7 +6,7 @@
 typedef struct {
     char **argv;
     int argc;
-    bool* arg_quoted;
+    int* arg_quoted;
     char* output_filename;
     char* input_filename;
     bool append_output;

@@ -22,7 +22,7 @@ bool init_command(Command* command, char* str) {
         command->argv[command->argc] = nullptr;
 
         // allocate memory for arg_quoted
-        command->arg_quoted = (bool*)calloc(command->argc + 1, sizeof(bool));
+        command->arg_quoted = (int*)calloc(command->argc + 1, sizeof(int));
         if(!command->arg_quoted) {
             clear_command(command);
             return false;

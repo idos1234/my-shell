@@ -1,47 +1,66 @@
+
 CC = gcc
+
+# Directories
+SRC_DIR = src
+INC_DIR = include
+BUILD_DIR = build
+OBJ_DIR = $(BUILD_DIR)/obj
+BIN_DIR = bin
+
+# Compiler flags
 CFLAGS = -Wall -Wextra -MMD -MP -std=gnu2x -g -O0
-# final exe file
+CPPFLAGS = -I$(INC_DIR)
+
+# Executable
 TARGET = my_shell
+APP = $(BIN_DIR)/$(TARGET)
 
-# obj files
-OBJS = main.o parser.o executor.o command_struct.o autocomplete_struct.o
+# Source files
+SRCS = \
+	$(SRC_DIR)/main.c \
+	$(SRC_DIR)/parser.c \
+	$(SRC_DIR)/executor.c \
+	$(SRC_DIR)/command_struct.c \
+	$(SRC_DIR)/autocomplete_struct.c
 
-# make
-all: $(TARGET)
+# Object files
+OBJS = $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(SRCS))
+DEPS = $(OBJS:.o=.d)
 
-# all obj files to one obj file
-$(TARGET): $(OBJS)
-	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS)
+# Default target
+all: $(APP)
 
-# compile main.c
-main.o: main.c parser.h
-	$(CC) $(CFLAGS) -c main.c
+# Link object files
+$(APP): $(OBJS) | $(BIN_DIR)
+	$(CC) -o $@ $(OBJS)
 
-# compile parser.o
-parser.o: parser.c parser.h
-	$(CC) $(CFLAGS) -c parser.c
+# Compile source files
+$(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-# compile executor.c
-executor.o: executor.c executor.h
-	$(CC) $(CFLAGS) -c executor.c
+# Create directories
+$(OBJ_DIR):
+	mkdir -p $@
 
-# compile command_struct.c
-command_struct.o: command_struct.c command_struct.h
-	$(CC) $(CFLAGS) -c command_struct.c
+$(BIN_DIR):
+	mkdir -p $@
 
-autocomplete_struct.o: autocomplete_struct.c autocomplete_struct.h
-	$(CC) $(CFLAGS) -c autocomplete_struct.c
+# Run the shell
+run: all
+	./$(APP)
 
-
-# run valgrind to check for memory leaks
+# Run valgrind
 valgrind: all
-	valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes ./$(TARGET)
+	valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes ./$(APP)
 
-# make clean
+# Clean generated files
 clean:
-	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET)
-	
-# prevent name collisions with real files in the folder
-.PHONY: all clean valgrind
+	rm -rf $(BUILD_DIR) $(BIN_DIR)
+	rm -f *.o *.d $(TARGET)
 
--include $(OBJS:.o=.d)
+# Prevent name collisions
+.PHONY: all run valgrind clean
+
+# Include automatically generated dependencies
+-include $(DEPS)
