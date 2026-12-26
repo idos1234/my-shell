@@ -1,4 +1,4 @@
-#include "parser.h"
+#include "../include/parser.h"
 
 struct termios orig_termios;
 
@@ -397,31 +397,6 @@ int check_for_redirect(Command* command) {
     return 0;
 }
 
-int check_for_environment_variables(Command* command) {
-    for (int i = 0; i < command->argc; ++i) {
-        if (command->argv[i][0] == '$') {
-            char* env_var_name = command->argv[i] + 1; // Skip the '$'
-            char* env_var_value = getenv(env_var_name);
-            if (env_var_value) {
-                // Replace the argument with the environment variable's value
-                free(command->argv[i]); // Free the old string
-                command->argv[i] = strdup(env_var_value); // Duplicate the new value
-                if (!command->argv[i]) {
-                    return -1; // Memory allocation failed
-                }
-            } else {
-                // If the environment variable doesn't exist, replace it with an empty string
-                free(command->argv[i]);
-                command->argv[i] = strdup(""); // Set to empty string
-                if (!command->argv[i]) {
-                    return -1; // Memory allocation failed
-                }
-            }
-        }
-    }
-    return 0;
-}
-
 bool end_buffer(char* buf, Command* command, int arg_count, bool quoted) {
     buf[strlen(buf)] = '\0';
     command->argv[arg_count] = malloc(strlen(buf) + 1);
@@ -447,7 +422,8 @@ Command parse_command(char* str) {
     int current_quote = 0;
     bool in_arg = false;
     bool quoted = false;
-    char* buffer = (char*) malloc(strlen(str) + 1);
+    int buf_size = strlen(str) + 1;
+    char* buffer = (char*) malloc(buf_size);
     if(!buffer) {
         clear_command(&command);
         return command;
@@ -482,6 +458,59 @@ Command parse_command(char* str) {
                 in_arg = true;
                 quoted = true;
                 ++end_index;
+            } else if(str[end_index] == '$') {
+                int len = 1;
+                while(str[end_index + len] != ' ' && str[end_index + len] != '$' && str[end_index + len] != '/' && str[end_index + len] != '}' && !quotes_type(str, end_index + len)) {
+                    ++len;
+                }
+                --len;
+
+                if(len) {
+                    // Get the name of the var
+                    char* env_var_name;
+
+                    if(str[end_index + 1] == '{') { 
+                        if(str[end_index + 1 + len] == '}') {
+                            ++len;
+                            env_var_name = strndup(str + end_index + 2, len-2);
+                        }
+                    } else {
+                        env_var_name = strndup(str + end_index + 1, len);
+                    }
+
+                    if(!env_var_name) {
+                        clear_command(&command);
+                        free(buffer);
+                        return command;
+                    }
+
+                    // Get the value
+                    char* env_var_value = getenv(env_var_name);
+                    free(env_var_name);
+                    if (env_var_value) {
+                        in_arg = true;
+                        if((int)strlen(env_var_value) > len) {
+                            char *temp = realloc(buffer, buf_size + len);
+                            if (temp == nullptr) {
+                                clear_command(&command);
+                                free(buffer);
+                                return command;
+                            } else {
+                                buffer = temp;
+                                buf_size += len;
+                            }
+                        }
+                        strcpy(buffer + buf_index, env_var_value);
+                        buf_index += strlen(env_var_value);
+                    }
+
+                    end_index += len;
+                    quoted = true;
+                } else {
+                    buffer[buf_index++] = '$';
+                    in_arg = true;
+                }
+
             } else {
                 buffer[buf_index] = str[end_index];
                 buffer[++buf_index] = '\0';
@@ -506,7 +535,60 @@ Command parse_command(char* str) {
                     buffer[buf_index] = str[end_index + 1];
                     buffer[++buf_index] = '\0';
                     ++end_index;
-                }  else {
+                } else if(str[end_index] == '$') {
+                    in_arg = true;
+
+                    int len = 1;
+                    while(str[end_index + len] != '}' && str[end_index + len] != ' ' && str[end_index + len] != '$' && str[end_index + len] != '"' && str[end_index + len] != '\'' && str[end_index + len] != '\\' && str[end_index + len] != '/') {
+                        ++len;
+                    }
+                    --len;
+
+                    if(len) {
+                        // Get the name of the var
+                        char* env_var_name;
+
+                        if(str[end_index + 1] == '{') { 
+                            if(str[end_index + 1 + len] == '}') {
+                                ++len;
+                                env_var_name = strndup(str + end_index + 2, len-2);
+                            }
+                        } else {
+                            env_var_name = strndup(str + end_index + 1, len);
+                        }
+
+                        if(!env_var_name) {
+                            clear_command(&command);
+                            free(buffer);
+                            return command;
+                        }
+
+                        // Get the value
+                        char* env_var_value = getenv(env_var_name);
+                        free(env_var_name);
+                        if (env_var_value) {
+                            if((int)strlen(env_var_value) > len) {
+                                char *temp = realloc(buffer, buf_size + len);
+                                if (temp == nullptr) {
+                                    clear_command(&command);
+                                    free(buffer);
+                                    return command;
+                                } else {
+                                    buffer = temp;
+                                    buf_size += len;
+                                }
+                            }
+                            strcpy(buffer + buf_index, env_var_value);
+                            buf_index += strlen(env_var_value);
+                        }
+
+                        end_index += len;
+                        quoted = true;
+                    } else {
+                        buffer[buf_index++] = '$';
+                    }
+
+                } else {
                     buffer[buf_index] = str[end_index];
                     buffer[++buf_index] = '\0';
                 }
@@ -538,7 +620,6 @@ static bool finish_command(Command* cmd, bool is_background) {
         fprintf(stderr, "myshell: syntax error: missing command\n");
         return false;
     }
-    if (check_for_environment_variables(cmd) != 0) return false;
     if (is_background) cmd->is_background = true;
     if (check_for_redirect(cmd) != 0) return false;
     return true;
