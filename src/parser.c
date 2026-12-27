@@ -119,7 +119,7 @@ void remove_extra_spaces(char *str) {
     free(str_copy);
 }
 
-int count_number_of_commands(char* str) {
+int count_number_of_commands(const char* str) {
     int i = 0;
     int count = 0;
 
@@ -134,7 +134,7 @@ int count_number_of_commands(char* str) {
     return count+1;
 }
 
-int count_number_of_pipelines(char* str) {
+int count_number_of_pipelines(const char* str) {
     int count = 0;
     int i = 0;
 
@@ -150,7 +150,7 @@ int count_number_of_pipelines(char* str) {
     
 }
 
-int count_number_of_background_jobs(char* str) {
+int count_number_of_background_jobs(const char* str) {
     int count = 0;
     int i = 0;
 
@@ -628,19 +628,9 @@ static bool finish_command(Command* cmd, bool is_background) {
 Pipeline parse_pipeline(char *str, bool is_background) {
     // create pipeline obj
     Pipeline pipeline = {0};
-    if(is_background) {
-        pipeline.is_background = true;
-    }
-
-    // calculate how many commands there are
-    pipeline.command_count = count_number_of_pipelines(str) + 1;
-
-    // get all the commands array
-    pipeline.commands = (Command*)calloc(pipeline.command_count + 1, sizeof(Command));
-    if(!pipeline.commands) {
-        clear_pipeline(&pipeline);
-        return pipeline;
-    }
+    
+    //initialize pipeline
+    init_pipeline(&pipeline, is_background, str);
 
     int start_index = 0;
     int cmd_idx = 0;
@@ -708,15 +698,8 @@ BackgroundJob parse_background_job(char *str) {
     // create background job obj
     BackgroundJob bg_job = {0};
 
-    // calculate how many background jobs there are
-    bg_job.pipeline_count = count_number_of_background_jobs(str) + 1;
-
-    // get all the background job arrays
-    bg_job.pipelines = (Pipeline*)calloc(bg_job.pipeline_count + 1, sizeof(Pipeline));
-    if(!bg_job.pipelines) {
-        clear_background_job(&bg_job);
-        return bg_job;
-    }
+    //initialize bg job
+    init_background_job(&bg_job, str);
 
     int start_index = 0;
     int background_job_idx = 0;
@@ -777,7 +760,6 @@ BackgroundJob parse_background_job(char *str) {
     
     return bg_job;
 }
-
 
 // Restores the terminal to its default "cooked" state
 void disableRawMode() {
@@ -842,6 +824,80 @@ void enableRawMode() {
     }
 }
 
+void shift_right(char *str, size_t index) {
+    size_t len = strlen(str);
+    
+    // Ensure the index is within the string's bounds
+    if (index >= len) return;
+
+    // Shift everything from 'index' to the end (including '\0') right by 1
+    // Number of bytes to move = (len - index) + 1 for the null terminator
+    memmove(str + index + 1, str + index, len - index + 1);
+}
+
+void shift_left(char *str, size_t index) {
+    size_t len = strlen(str);
+
+    // Ensure the index is within the string's bounds
+    if (index >= len) return;
+
+    // Shift everything after 'index' one position to the left
+    // Including the null terminator
+    memmove(str + index, str + index + 1, len - index);
+}
+
+void remove_escape_space(char* str) {
+    for (int i = 0; i < strlen(str); ++i)
+    {
+        if(str[i] == '\\' && str[i+1] == ' ') {
+            shift_left(str, i);
+        }
+    }
+    
+}
+
+char* add_escape_space(const char* src, int quote_type) {
+    char* dest = nullptr;
+    if(quote_type == 0) {
+        // change ' ' to "\ "
+        int space_count = 0;
+        for (int i = 0; i < (int)strlen(src); ++i)
+        {
+            if(src[i] == ' ') ++space_count;
+        }
+        
+        dest = (char*)malloc(strlen(src) + space_count + 1);
+        if(!dest) {
+            return nullptr;
+        }
+        strcpy(dest, src);
+
+        for (int i = 0; i < (int)strlen(src); ++i)
+        {
+            if(src[i] == ' ') {
+                shift_right(dest, i);
+                dest[i] = '\\';
+            }
+        }
+        dest[strlen(src) + space_count] = '\0';
+    } else {
+        dest = (char*)malloc(strlen(src) + 2);
+        if(!dest) {
+            return nullptr;
+        }
+        strcpy(dest, src);
+
+        if(quote_type == 1) {
+            dest[strlen(src)] = '\'';
+        } else if(quote_type == 2) {
+            dest[strlen(src)] = '"';
+        }
+        dest[strlen(src) + 1] = '\0';
+    }
+
+    return dest;
+}
+
 // Handle tab autocomplete
 AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
     AutocompleteResult* auto_complete_result = calloc(1, sizeof(AutocompleteResult));
@@ -853,11 +909,12 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
 
     // check if this is the first word
     bool is_first_command = true;
+    int quote_type = 0;
     int i;
 
     for (i = cursor_index - 1; i >= 0; --i)
     {
-        if(input[i] == ' ') {
+        if(input[i] == ' ' && !quotes_type(input, i) && (i == 0 || input[i-1] != '\\')) {
             is_first_command = false;
             break;
         }
@@ -867,6 +924,9 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
     int length = cursor_index - i;
     if(i == -1) {
         --length;
+    } else if(input[i + 1] == '"' || input[i + 1] == '\'') {
+        ++i;
+        quote_type = quotes_type(input, i);
     }
 
     char* command = (char*)calloc(length + 1, sizeof(char));
@@ -902,6 +962,9 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
         size_t dir_len = (slash_index == 0) ? 1 : (size_t)slash_index;
         dir = (char*)calloc(dir_len + 1, sizeof(char));
         memcpy(dir, command, dir_len);
+
+        remove_escape_space(dir);
+        remove_escape_space(word);
     }
     free(command);
 
@@ -926,22 +989,31 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
                     continue;
                 }
 
+                char* final_name = add_escape_space(entry->d_name, quote_type);
+                if(final_name == nullptr) {
+                    free(dir);
+                    free(word);
+                    freeAutocompleteResult(auto_complete_result);
+                    return nullptr;
+                }                
+
                 //add the current suffix to the matched autocomplete results
                 char** temp = realloc(auto_complete_result->matches, (auto_complete_result->count + 1) * sizeof(char*));
                 if (temp == nullptr) {
                     free(dir);
                     free(word);
+                    free(final_name);
                     freeAutocompleteResult(auto_complete_result);
                     return nullptr;
                 } else {
                     auto_complete_result->matches = temp;
-                    auto_complete_result->matches[auto_complete_result->count] = strdup(entry->d_name);
+                    auto_complete_result->matches[auto_complete_result->count] = final_name;
                     ++auto_complete_result->count;
                 }
             }
 
         }
-
+        
         closedir(pdir);
     } else {
         const char* path_env = getenv("PATH");
@@ -1052,15 +1124,25 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
                         continue;
                     }
 
+
+                    char* final_name = add_escape_space(entry->d_name, quote_type);
+                    if(final_name == nullptr) {
+                        free(dir);
+                        free(word);
+                        freeAutocompleteResult(auto_complete_result);
+                        return nullptr;
+                    }
+
                     //add the current suffix to the matched autocomplete results
                     char** temp = realloc(auto_complete_result->matches, (auto_complete_result->count + 1) * sizeof(char*));
                     if (temp == nullptr) {
                         free(word);
+                        free(final_name);
                         freeAutocompleteResult(auto_complete_result);
                         return nullptr;
                     } else {
                         auto_complete_result->matches = temp;
-                        auto_complete_result->matches[auto_complete_result->count] = strdup(entry->d_name);
+                        auto_complete_result->matches[auto_complete_result->count] = final_name;
                         ++auto_complete_result->count;
                     }
                 }
@@ -1125,7 +1207,7 @@ bool read_user_input() {
             AutocompleteResult* completion = handleTabAutocomplete(input, cursor_index);
             if(completion != nullptr) {
                 if(completion->count == 1) {
-                    char* completion_text = completion->matches[0] + completion->input_word_length;
+                    char* completion_text = completion->matches[0] + completion->input_word_length + count_escape_spaces(completion->matches[0], completion->input_word_length);
                     int comp_len = strlen(completion_text);
                     
                     // making sure there is still place in the buffer

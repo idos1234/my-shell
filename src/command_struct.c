@@ -1,8 +1,11 @@
 #include "command_struct.h"
 
-int count_number_of_commands(char* str);
+int count_number_of_commands(const char* str);
+int count_number_of_pipelines(const char* str);
+int count_number_of_background_jobs(const char* str);
 
-bool init_command(Command* command, char* str) {
+
+bool init_command(Command* command, const char* str) {
     command->argv = nullptr;
     command->argc = 0;
     command->arg_quoted = nullptr;
@@ -28,6 +31,41 @@ bool init_command(Command* command, char* str) {
             return false;
         }
     }
+    return true;
+}
+
+bool init_pipeline(Pipeline* pipeline, bool is_background, const char* str) {
+    pipeline->commands = nullptr;
+    pipeline->command_count = 0;
+
+    if(is_background) {
+        pipeline->is_background = true;
+    }
+
+    pipeline->command_count = count_number_of_pipelines(str) + 1;
+
+    pipeline->commands = (Command*)calloc(pipeline->command_count + 1, sizeof(Command));
+    if(!pipeline->commands) {
+        return false;
+    }
+
+    return true;
+}
+
+bool init_background_job(BackgroundJob* bg_job, const char* str) {
+    bg_job->has_syntax_error = false;
+    bg_job->pipeline_count = 0;
+    bg_job->pipelines = false;
+
+    // calculate how many background jobs there are
+    bg_job->pipeline_count = count_number_of_background_jobs(str) + 1;
+
+    // get all the background job arrays
+    bg_job->pipelines = (Pipeline*)calloc(bg_job->pipeline_count + 1, sizeof(Pipeline));
+    if(!bg_job->pipelines) {
+        return false;
+    }
+
     return true;
 }
 
