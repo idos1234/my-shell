@@ -1,52 +1,130 @@
-#include "parser.h"
+#include "../include/parser.h"
 
 struct termios orig_termios;
 
 char history[100][MAX_INPUT_SIZE];
 int history_count = 0;
 
+// Function to determine the type of quotes surrounding a character in a string
+// 0 - No quotes, 1 - Single quotes, 2 - Double quotes, 3 - escaped character
+int quotes_type(char* str, int char_index) {
+    if(char_index < 0 || char_index >= strlen(str)) {
+        return -1; // Out of bounds
+    }
+
+    int index = 0;
+    char current_quote = '\0'; // No quote initially
+    int quote_index = -1; // Index of the opening quote
+    while (str[index] != '\0' && index <= char_index) {
+        if(str[index] == '\\' && str[index + 1] != '\0') {
+            if(char_index == index + 1) {
+                return 3; // escaped character
+            }
+            // Skip the next character since it's escaped
+            index += 2;
+            continue;
+        }
+        if(str[index] == '\'' || str[index] == '"') {
+            current_quote = str[index];
+            quote_index = index;
+            while (str[index] != '\0') {
+                if(current_quote == '"' && str[index] == '\\' &&
+                   (str[index + 1] == '"' || str[index + 1] == '\\' || str[index + 1] == '$')) {
+                    if(index == char_index) return 2;       // the backslash itself
+                    if(index + 1 == char_index) return 3;   // the escaped character
+                    index += 2;
+                    continue;
+                }
+
+                if(index == char_index) {
+                    return (current_quote == '"') ? 2 : 1;  // double / single quotes
+                }
+                if(str[index] == current_quote && index != quote_index) {
+                    break; // Found the closing quote
+                }
+                ++index;
+                
+            }
+            current_quote = '\0'; // Reset quote type after closing
+        }
+        ++index;
+    }
+
+    return 0;
+}
+
+bool has_unclosed_quote(char* str) {
+    int i = 0;
+    char current_quote = '\0';
+
+    while (str[i] != '\0') {
+        if(str[i] == '\\' && str[i + 1] != '\0' && (current_quote == '"' || current_quote == '\0')) {
+            i += 2;
+            continue;
+        }
+        if(str[i] == '\'' || str[i] == '"') {
+            if(current_quote == '\0') {
+                current_quote = str[i];
+            } else if(current_quote == str[i]) {
+                current_quote = '\0';
+            }
+        }
+        ++i;
+    }
+
+    return current_quote != '\0';
+}
+
 void remove_extra_spaces(char *str) {
+    char* str_copy = strdup(str);
+
     int i = 0; // Pointer to read the original string
     int j = 0; // Pointer to write the cleaned string
 
-    // 1. Skip leading spaces
-    while (str[i] == ' ') {
+    // 1. Skip leading spaces - only if they are safe
+    while (str_copy[i] == ' ' && quotes_type(str_copy, i) != 0) {
         i++;
     }
 
     // 2. Process characters and intermediate spaces
-    while (str[i] != '\0') {
-        if(str[i] == '\t') {
-            str[i] = ' ';
+    while (str_copy[i] != '\0') {
+        // Replace tabs with spaces if they are not safe
+        if(str_copy[i] == '\t' && quotes_type(str_copy, i) == 0) {
+            str_copy[i] = ' ';
         }
 
-        if (str[i] != ' ') {
+        // Copy characters - only if they are not spaces or they are safe
+        if (str_copy[i] != ' ' || quotes_type(str_copy, i) != 0) {
             // Copy non-space characters
-            str[j++] = str[i++];
+            str_copy[j++] = str_copy[i++];
         } else {
-            // When a space is hit, write exactly one space
-            str[j++] = ' ';
-            // Skip all subsequent consecutive spaces
-            while (str[i] == ' ' || str[i] == '\t') {
-                i++;
+            // When a space or unsafe is hit, keep the unsafe spaces
+            str_copy[j++] = ' ';
+            // Skip all subsequent consecutive unsafe spaces
+            while ((str_copy[i] == ' ' || str_copy[i] == '\t') && quotes_type(str_copy, i) == 0) {
+                ++i;
             }
         }
     }
 
-    // 3. Remove trailing space if it exists
-    if (j > 0 && str[j - 1] == ' ') {
-        str[j - 1] = '\0';
+    // 3. Remove trailing space if it exists and is not safe
+    if (j > 0 && str_copy[j - 1] == ' ' && quotes_type(str_copy, j - 1) == 0) {
+        str_copy[j - 1] = '\0';
     } else {
-        str[j] = '\0'; // Null-terminate the string
+        str_copy[j] = '\0'; // Null-terminate the string
     }
+
+    // Copy the cleaned string back to the original string
+    strcpy(str, str_copy);
+    free(str_copy);
 }
 
-int count_number_of_commands(char* str) {
+int count_number_of_commands(const char* str) {
     int i = 0;
     int count = 0;
 
     while(str[i] != '\0') {
-        if(str[i] == ' ') {
+        if(str[i] == ' ' && quotes_type(str, i) == 0) {
             ++count;
         }
 
@@ -56,12 +134,12 @@ int count_number_of_commands(char* str) {
     return count+1;
 }
 
-int count_number_of_pipelines(char* str) {
+int count_number_of_pipelines(const char* str) {
     int count = 0;
     int i = 0;
 
     while(str[i] != '\0') {
-        if(str[i] == '|') {
+        if(str[i] == '|' && quotes_type(str, i) == 0) {
             ++count;
         }
 
@@ -72,12 +150,12 @@ int count_number_of_pipelines(char* str) {
     
 }
 
-int count_number_of_background_jobs(char* str) {
+int count_number_of_background_jobs(const char* str) {
     int count = 0;
     int i = 0;
 
     while(str[i] != '\0') {
-        if(str[i] == '&') {
+        if(str[i] == '&' && quotes_type(str, i) == 0) {
             ++count;
         }
 
@@ -86,13 +164,23 @@ int count_number_of_background_jobs(char* str) {
 
     return count;
     
+}
+
+bool is_operator(char* str) {
+    return (
+        !strcmp(str, ">") ||
+        !strcmp(str, ">>") ||
+        !strcmp(str, "<") ||
+        !strcmp(str, "<<") ||
+        !strcmp(str, "&")
+    );
 }
 
 int check_for_redirect(Command* command) {
     for (int i = 0; i < command->argc; ++i)
     {
         // check for output redirection
-        if(!strcmp(command->argv[i], ">")) {
+        if(!strcmp(command->argv[i], ">") && !command->arg_quoted[i]) {
             //check if file exists
             if(i == (command->argc - 1)) {
                 fprintf(stderr, "myshell: syntax error: missing file name after '>'\n");
@@ -101,6 +189,11 @@ int check_for_redirect(Command* command) {
             //clear previous file
             if(command->output_filename) {
                 free(command->output_filename);
+            }
+
+            if(is_operator(command->argv[i + 1]) && !command->arg_quoted[i+1]) {
+                fprintf(stderr, "myshell: syntax error: missing unexpected token after '>'\n");
+                return -1;
             }
 
             //set the new file
@@ -120,6 +213,10 @@ int check_for_redirect(Command* command) {
             for (int j = i; j <= command->argc - 2; ++j) {
                 command->argv[j] = command->argv[j + 2];
             }
+            //remove > and filename from the arg_quoted
+            for (int j = i; j <= command->argc - 3; ++j) {
+                command->arg_quoted[j] = command->arg_quoted[j + 2];
+            }
             
             command->argc = command->argc - 2;
             command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
@@ -135,7 +232,7 @@ int check_for_redirect(Command* command) {
         }
 
         // check for output redirection
-        else if(!strcmp(command->argv[i], "<")) {
+        else if(!strcmp(command->argv[i], "<") && !command->arg_quoted[i]) {
             //check if file exists
             if(i == (command->argc - 1)) {
                 fprintf(stderr, "myshell: syntax error: missing file name after '<'\n");
@@ -144,6 +241,11 @@ int check_for_redirect(Command* command) {
             //clear previous file
             if(command->input_filename) {
                 free(command->input_filename);
+            }
+
+            if(is_operator(command->argv[i + 1]) && !command->arg_quoted[i+1]) {
+                fprintf(stderr, "myshell: syntax error: missing unexpected token after '>'\n");
+                return -1;
             }
 
             //set the new file
@@ -161,6 +263,11 @@ int check_for_redirect(Command* command) {
                 command->argv[j] = command->argv[j + 2];
             }
 
+            //remove > and filename from the arg_quoted
+            for (int j = i; j <= command->argc - 3; ++j) {
+                command->arg_quoted[j] = command->arg_quoted[j + 2];
+            }
+
             command->argc = command->argc - 2;
             command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
             if(!command->argv) {
@@ -175,7 +282,7 @@ int check_for_redirect(Command* command) {
         }
 
         // check for output - append redirection
-        else if(!strcmp(command->argv[i], ">>")) {
+        else if(!strcmp(command->argv[i], ">>") && !command->arg_quoted[i]) {
             //check if file exists
             if(i == (command->argc - 1)) {
                 fprintf(stderr, "myshell: syntax error: missing file name after '>>'\n");
@@ -184,6 +291,11 @@ int check_for_redirect(Command* command) {
             //clear previous file
             if(command->output_filename) {
                 free(command->output_filename);
+            }
+
+            if(is_operator(command->argv[i + 1]) && !command->arg_quoted[i+1]) {
+                fprintf(stderr, "myshell: syntax error: missing unexpected token after '>'\n");
+                return -1;
             }
 
             //set the new file
@@ -203,6 +315,11 @@ int check_for_redirect(Command* command) {
             for (int j = i; j <= command->argc - 2; ++j) {
                 command->argv[j] = command->argv[j + 2];
             }
+
+            //remove > and filename from the arg_quoted
+            for (int j = i; j <= command->argc - 3; ++j) {
+                command->arg_quoted[j] = command->arg_quoted[j + 2];
+            }
             
             command->argc = command->argc - 2;
             command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
@@ -218,7 +335,7 @@ int check_for_redirect(Command* command) {
         }
 
         // check for input - heredoc redirection
-        else if(!strcmp(command->argv[i], "<<")) {
+        else if(!strcmp(command->argv[i], "<<") && !command->arg_quoted[i]) {
             if (i == (command->argc - 1)) {
                 fprintf(stderr, "myshell: syntax error: missing delimiter after '<<'\n");
                 return -1;
@@ -227,6 +344,11 @@ int check_for_redirect(Command* command) {
             // Clear previous delimiter if exists
             if (command->heredoc_delimiter) {
                 free(command->heredoc_delimiter);
+            }
+
+            if(is_operator(command->argv[i + 1]) && !command->arg_quoted[i+1]) {
+                fprintf(stderr, "myshell: syntax error: missing unexpected token after '>'\n");
+                return -1;
             }
 
             // Set the new delimiter and clean any hidden \r, \n, or spaces
@@ -253,6 +375,11 @@ int check_for_redirect(Command* command) {
                 command->argv[j] = command->argv[j + 2];
             }
 
+            //remove > and filename from the arg_quoted
+            for (int j = i; j <= command->argc - 3; ++j) {
+                command->arg_quoted[j] = command->arg_quoted[j + 2];
+            }
+
             command->argc = command->argc - 2;
             command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
             if (!command->argv) {
@@ -265,158 +392,252 @@ int check_for_redirect(Command* command) {
             }
             --i;
         }
-
-        // check for background execution
-        else if(!strcmp(command->argv[i], "&")) {
-            // Set the background execution flag
-            command->is_background = true;
-
-            // Remove the '&' from argv and adjust argc
-            free(command->argv[i]);
-
-            //remove & from the argv
-            for (int j = i; j <= command->argc - 1; ++j) {
-                command->argv[j] = command->argv[j + 1];
-            }
-            
-            command->argc = command->argc - 1;
-            command->argv = realloc(command->argv, (command->argc + 1) * sizeof(char*));
-            if(!command->argv) {
-                return -1;
-            }
-            command->argv[command->argc] = nullptr;
-
-            break; // No need to check further since & should be at the end
-        }
     }
 
     return 0;
 }
 
-int check_for_environment_variables(Command* command) {
-    for (int i = 0; i < command->argc; ++i) {
-        if (command->argv[i][0] == '$') {
-            char* env_var_name = command->argv[i] + 1; // Skip the '$'
-            char* env_var_value = getenv(env_var_name);
-            if (env_var_value) {
-                // Replace the argument with the environment variable's value
-                free(command->argv[i]); // Free the old string
-                command->argv[i] = strdup(env_var_value); // Duplicate the new value
-                if (!command->argv[i]) {
-                    return -1; // Memory allocation failed
-                }
-            } else {
-                // If the environment variable doesn't exist, replace it with an empty string
-                free(command->argv[i]);
-                command->argv[i] = strdup(""); // Set to empty string
-                if (!command->argv[i]) {
-                    return -1; // Memory allocation failed
-                }
-            }
-        }
+bool end_buffer(char* buf, Command* command, int arg_count, bool quoted) {
+    buf[strlen(buf)] = '\0';
+    command->argv[arg_count] = malloc(strlen(buf) + 1);
+    strncpy(command->argv[arg_count], buf, strlen(buf));
+    command->argv[arg_count][strlen(buf)] = '\0';
+    if(!command->argv[arg_count]) {
+        return false;
     }
-    return 0;
+
+    command->arg_quoted[arg_count] = quoted;
+    return true;
 }
 
 Command parse_command(char* str) {    
     // create command obj
     Command command = {0};
 
-    // calculate argc
-    command.argc = count_number_of_commands(str);
+    // initialize command
+    if(!init_command(&command, str)) {
+        return command;
+    }
 
-    // get all the argv
-    command.argv = (char**)calloc(command.argc + 1, sizeof(char*));
-    if(!command.argv) {
+    int current_quote = 0;
+    bool in_arg = false;
+    bool quoted = false;
+    int buf_size = strlen(str) + 1;
+    char* buffer = (char*) malloc(buf_size);
+    if(!buffer) {
         clear_command(&command);
         return command;
     }
-    command.argv[command.argc] = nullptr;
+    int buf_index = 0;
+    int arg_count = 0;
 
-    int start_index = 0;
     int end_index = 0;
-    int command_index = 0;  
-    
+
     while(str[end_index] != '\0') {
-        if(str[end_index] == ' ') {
-            int len = end_index - start_index;
-            if (len > 0) {
-                command.argv[command_index] = (char*)malloc(len + 1);
-                if(!command.argv[command_index]) {
-                    clear_command(&command);
-                    return command;
+        if(current_quote == 0) {
+            if(str[end_index] == ' ') {
+                if(in_arg) {
+                    if(!end_buffer(buffer, &command, arg_count, quoted)) {
+                        clear_command(&command);
+                        free(buffer);
+                        return command;
+                    }
+                    ++arg_count;
+                    quoted = false;
+                    in_arg = false;
+                    memset(buffer, 0, strlen(str)); 
+                    buf_index = 0;
                 }
-                strncpy(command.argv[command_index], str + start_index, len);
-                command.argv[command_index][len] = '\0'; 
-                ++command_index;
+            } else if((str[end_index] == '"' || str[end_index] == '\'')) {
+                current_quote = quotes_type(str, end_index);
+                in_arg = true;
+                quoted = true;
+            } else if(str[end_index] == '\\' && str[end_index+1] != '\0') {
+                buffer[buf_index] = str[end_index + 1];
+                buffer[++buf_index] = '\0';
+                in_arg = true;
+                quoted = true;
+                ++end_index;
+            } else if(str[end_index] == '$') {
+                int len = 1;
+                while(str[end_index + len] != ' ' && str[end_index + len] != '$' && str[end_index + len] != '/' && str[end_index + len] != '}' && !quotes_type(str, end_index + len)) {
+                    ++len;
+                }
+                --len;
+
+                if(len) {
+                    // Get the name of the var
+                    char* env_var_name;
+
+                    if(str[end_index + 1] == '{') { 
+                        if(str[end_index + 1 + len] == '}') {
+                            ++len;
+                            env_var_name = strndup(str + end_index + 2, len-2);
+                        }
+                    } else {
+                        env_var_name = strndup(str + end_index + 1, len);
+                    }
+
+                    if(!env_var_name) {
+                        clear_command(&command);
+                        free(buffer);
+                        return command;
+                    }
+
+                    // Get the value
+                    char* env_var_value = getenv(env_var_name);
+                    free(env_var_name);
+                    if (env_var_value) {
+                        in_arg = true;
+                        if((int)strlen(env_var_value) > len) {
+                            char *temp = realloc(buffer, buf_size + len);
+                            if (temp == nullptr) {
+                                clear_command(&command);
+                                free(buffer);
+                                return command;
+                            } else {
+                                buffer = temp;
+                                buf_size += len;
+                            }
+                        }
+                        strcpy(buffer + buf_index, env_var_value);
+                        buf_index += strlen(env_var_value);
+                    }
+
+                    end_index += len;
+                    quoted = true;
+                } else {
+                    buffer[buf_index++] = '$';
+                    in_arg = true;
+                }
+
+            } else {
+                buffer[buf_index] = str[end_index];
+                buffer[++buf_index] = '\0';
+                in_arg = true;
+            } 
+        } else if(current_quote == 1) {
+            if(str[end_index] == '\'') {
+                current_quote = 0;
+            } else {
+                buffer[buf_index] = str[end_index];
+                buffer[++buf_index] = '\0';
             }
-            start_index = end_index + 1;
+        } else if(current_quote == 2) {
+            if(str[end_index] == '"') {
+                current_quote = 0;
+            } else {
+                if(str[end_index] == '\\' && str[end_index+1] != '\0') {
+                    if(str[end_index+1] != '\\' && str[end_index+1] != '"' && str[end_index+1] != '$') {
+                        buffer[buf_index] = str[end_index];
+                        buffer[++buf_index] = '\0';
+                    }
+                    buffer[buf_index] = str[end_index + 1];
+                    buffer[++buf_index] = '\0';
+                    ++end_index;
+                } else if(str[end_index] == '$') {
+                    in_arg = true;
+
+                    int len = 1;
+                    while(str[end_index + len] != '}' && str[end_index + len] != ' ' && str[end_index + len] != '$' && str[end_index + len] != '"' && str[end_index + len] != '\'' && str[end_index + len] != '\\' && str[end_index + len] != '/') {
+                        ++len;
+                    }
+                    --len;
+
+                    if(len) {
+                        // Get the name of the var
+                        char* env_var_name;
+
+                        if(str[end_index + 1] == '{') { 
+                            if(str[end_index + 1 + len] == '}') {
+                                ++len;
+                                env_var_name = strndup(str + end_index + 2, len-2);
+                            }
+                        } else {
+                            env_var_name = strndup(str + end_index + 1, len);
+                        }
+
+                        if(!env_var_name) {
+                            clear_command(&command);
+                            free(buffer);
+                            return command;
+                        }
+
+                        // Get the value
+                        char* env_var_value = getenv(env_var_name);
+                        free(env_var_name);
+                        if (env_var_value) {
+                            if((int)strlen(env_var_value) > len) {
+                                char *temp = realloc(buffer, buf_size + len);
+                                if (temp == nullptr) {
+                                    clear_command(&command);
+                                    free(buffer);
+                                    return command;
+                                } else {
+                                    buffer = temp;
+                                    buf_size += len;
+                                }
+                            }
+                            strcpy(buffer + buf_index, env_var_value);
+                            buf_index += strlen(env_var_value);
+                        }
+
+                        end_index += len;
+                        quoted = true;
+                    } else {
+                        buffer[buf_index++] = '$';
+                    }
+
+                } else {
+                    buffer[buf_index] = str[end_index];
+                    buffer[++buf_index] = '\0';
+                }
+            }
         }
 
         ++end_index;
     }
 
-    //handle the last word in the line
-    int len = end_index - start_index;
-    if (len > 0 && command_index < command.argc) {
-        command.argv[command_index] = (char*)malloc((len + 1) * sizeof(char));
-        if(!command.argv[command_index]) {
+    if(in_arg) {
+        if(!end_buffer(buffer, &command, arg_count, quoted)) {
             clear_command(&command);
+            free(buffer);
             return command;
         }
-        
-        int len = end_index - start_index;
-
-        // Copy the substring
-        strncpy(command.argv[command_index], str + start_index, len);
-
-        // Explicitly null-terminate the destination
-        command.argv[command_index][len] = '\0';
+        ++arg_count;
+        quoted = false;
+        in_arg = false;
     }
-
-
+    free(buffer);
+    command.argc = arg_count;
+    
     return command;
 }
 
 // Helper function to finalize command parsing and check for validity
 static bool finish_command(Command* cmd, bool is_background) {
-    if (cmd->argv == nullptr || cmd->argv[0] == nullptr) {
+    if (cmd->argc == 0 || cmd->argv == nullptr || cmd->argv[0] == nullptr || cmd->argv[0][0] == '\0') {
         fprintf(stderr, "myshell: syntax error: missing command\n");
         return false;
     }
-    if (check_for_environment_variables(cmd) != 0) return false;
     if (is_background) cmd->is_background = true;
     if (check_for_redirect(cmd) != 0) return false;
-    if (cmd->argc == 0 || cmd->argv[0] == nullptr) {
-        fprintf(stderr, "myshell: syntax error: missing command\n");
-        return false;
-    }
     return true;
 }
 
 Pipeline parse_pipeline(char *str, bool is_background) {
     // create pipeline obj
     Pipeline pipeline = {0};
-    if(is_background) {
-        pipeline.is_background = true;
-    }
-
-    // calculate how many commands there are
-    pipeline.command_count = count_number_of_pipelines(str) + 1;
-
-    // get all the commands array
-    pipeline.commands = (Command*)calloc(pipeline.command_count + 1, sizeof(Command));
-    if(!pipeline.commands) {
-        clear_pipeline(&pipeline);
-        return pipeline;
-    }
+    
+    //initialize pipeline
+    init_pipeline(&pipeline, is_background, str);
 
     int start_index = 0;
     int cmd_idx = 0;
     int i = 0;
 
     while (str[i] != '\0') {
-        if (str[i] == '|') {
+        if (str[i] == '|' && quotes_type(str, i) == 0) {
             // get sub string until |
             int len = i - start_index;
             char *sub_cmd_str = (char*)malloc(len + 1);
@@ -477,22 +698,15 @@ BackgroundJob parse_background_job(char *str) {
     // create background job obj
     BackgroundJob bg_job = {0};
 
-    // calculate how many background jobs there are
-    bg_job.pipeline_count = count_number_of_background_jobs(str) + 1;
-
-    // get all the background job arrays
-    bg_job.pipelines = (Pipeline*)calloc(bg_job.pipeline_count + 1, sizeof(Pipeline));
-    if(!bg_job.pipelines) {
-        clear_background_job(&bg_job);
-        return bg_job;
-    }
+    //initialize bg job
+    init_background_job(&bg_job, str);
 
     int start_index = 0;
     int background_job_idx = 0;
     int i = 0;
 
     while (str[i] != '\0') {
-        if (str[i] == '&') {
+        if (str[i] == '&' && quotes_type(str, i) == 0) {
             // get sub string until &
             int len = i - start_index;
             char *sub_cmd_str = (char*)malloc(len + 1);
@@ -546,7 +760,6 @@ BackgroundJob parse_background_job(char *str) {
     
     return bg_job;
 }
-
 
 // Restores the terminal to its default "cooked" state
 void disableRawMode() {
@@ -611,6 +824,80 @@ void enableRawMode() {
     }
 }
 
+void shift_right(char *str, size_t index) {
+    size_t len = strlen(str);
+    
+    // Ensure the index is within the string's bounds
+    if (index >= len) return;
+
+    // Shift everything from 'index' to the end (including '\0') right by 1
+    // Number of bytes to move = (len - index) + 1 for the null terminator
+    memmove(str + index + 1, str + index, len - index + 1);
+}
+
+void shift_left(char *str, size_t index) {
+    size_t len = strlen(str);
+
+    // Ensure the index is within the string's bounds
+    if (index >= len) return;
+
+    // Shift everything after 'index' one position to the left
+    // Including the null terminator
+    memmove(str + index, str + index + 1, len - index);
+}
+
+void remove_escape_space(char* str) {
+    for (int i = 0; i < strlen(str); ++i)
+    {
+        if(str[i] == '\\' && str[i+1] == ' ') {
+            shift_left(str, i);
+        }
+    }
+    
+}
+
+char* add_escape_space(const char* src, int quote_type) {
+    char* dest = nullptr;
+    if(quote_type == 0) {
+        // change ' ' to "\ "
+        int space_count = 0;
+        for (int i = 0; i < (int)strlen(src); ++i)
+        {
+            if(src[i] == ' ') ++space_count;
+        }
+        
+        dest = (char*)malloc(strlen(src) + space_count + 1);
+        if(!dest) {
+            return nullptr;
+        }
+        strcpy(dest, src);
+
+        for (int i = 0; i < (int)strlen(src); ++i)
+        {
+            if(src[i] == ' ') {
+                shift_right(dest, i);
+                dest[i] = '\\';
+            }
+        }
+        dest[strlen(src) + space_count] = '\0';
+    } else {
+        dest = (char*)malloc(strlen(src) + 2);
+        if(!dest) {
+            return nullptr;
+        }
+        strcpy(dest, src);
+
+        if(quote_type == 1) {
+            dest[strlen(src)] = '\'';
+        } else if(quote_type == 2) {
+            dest[strlen(src)] = '"';
+        }
+        dest[strlen(src) + 1] = '\0';
+    }
+
+    return dest;
+}
+
 // Handle tab autocomplete
 AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
     AutocompleteResult* auto_complete_result = calloc(1, sizeof(AutocompleteResult));
@@ -622,11 +909,12 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
 
     // check if this is the first word
     bool is_first_command = true;
+    int quote_type = 0;
     int i;
 
     for (i = cursor_index - 1; i >= 0; --i)
     {
-        if(input[i] == ' ') {
+        if(input[i] == ' ' && !quotes_type(input, i) && (i == 0 || input[i-1] != '\\')) {
             is_first_command = false;
             break;
         }
@@ -636,6 +924,9 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
     int length = cursor_index - i;
     if(i == -1) {
         --length;
+    } else if(input[i + 1] == '"' || input[i + 1] == '\'') {
+        ++i;
+        quote_type = quotes_type(input, i);
     }
 
     char* command = (char*)calloc(length + 1, sizeof(char));
@@ -671,6 +962,9 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
         size_t dir_len = (slash_index == 0) ? 1 : (size_t)slash_index;
         dir = (char*)calloc(dir_len + 1, sizeof(char));
         memcpy(dir, command, dir_len);
+
+        remove_escape_space(dir);
+        remove_escape_space(word);
     }
     free(command);
 
@@ -695,22 +989,31 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
                     continue;
                 }
 
+                char* final_name = add_escape_space(entry->d_name, quote_type);
+                if(final_name == nullptr) {
+                    free(dir);
+                    free(word);
+                    freeAutocompleteResult(auto_complete_result);
+                    return nullptr;
+                }                
+
                 //add the current suffix to the matched autocomplete results
                 char** temp = realloc(auto_complete_result->matches, (auto_complete_result->count + 1) * sizeof(char*));
                 if (temp == nullptr) {
                     free(dir);
                     free(word);
+                    free(final_name);
                     freeAutocompleteResult(auto_complete_result);
                     return nullptr;
                 } else {
                     auto_complete_result->matches = temp;
-                    auto_complete_result->matches[auto_complete_result->count] = strdup(entry->d_name);
+                    auto_complete_result->matches[auto_complete_result->count] = final_name;
                     ++auto_complete_result->count;
                 }
             }
 
         }
-
+        
         closedir(pdir);
     } else {
         const char* path_env = getenv("PATH");
@@ -821,15 +1124,25 @@ AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index) {
                         continue;
                     }
 
+
+                    char* final_name = add_escape_space(entry->d_name, quote_type);
+                    if(final_name == nullptr) {
+                        free(dir);
+                        free(word);
+                        freeAutocompleteResult(auto_complete_result);
+                        return nullptr;
+                    }
+
                     //add the current suffix to the matched autocomplete results
                     char** temp = realloc(auto_complete_result->matches, (auto_complete_result->count + 1) * sizeof(char*));
                     if (temp == nullptr) {
                         free(word);
+                        free(final_name);
                         freeAutocompleteResult(auto_complete_result);
                         return nullptr;
                     } else {
                         auto_complete_result->matches = temp;
-                        auto_complete_result->matches[auto_complete_result->count] = strdup(entry->d_name);
+                        auto_complete_result->matches[auto_complete_result->count] = final_name;
                         ++auto_complete_result->count;
                     }
                 }
@@ -894,7 +1207,7 @@ bool read_user_input() {
             AutocompleteResult* completion = handleTabAutocomplete(input, cursor_index);
             if(completion != nullptr) {
                 if(completion->count == 1) {
-                    char* completion_text = completion->matches[0] + completion->input_word_length;
+                    char* completion_text = completion->matches[0] + completion->input_word_length + count_escape_spaces(completion->matches[0], completion->input_word_length);
                     int comp_len = strlen(completion_text);
                     
                     // making sure there is still place in the buffer
@@ -1109,9 +1422,6 @@ bool read_user_input() {
         input[strcspn(input, "\n")] = '\0';
     }
 
-    // remove the extra spaces
-    remove_extra_spaces(input);
-
     // Store the command in history if it's not empty
     if (input[0] != '\0') {
         if (history_count < 100) {
@@ -1126,8 +1436,16 @@ bool read_user_input() {
             history[99][MAX_INPUT_SIZE - 1] = '\0';
         }
     }
+
+    // remove the extra spaces
+    remove_extra_spaces(input);
     
     if (input[0] == '\0') {
+        return true;
+    }
+
+    if (has_unclosed_quote(input)) {
+        fprintf(stderr, "myshell: syntax error: unclosed quote\n");
         return true;
     }
 

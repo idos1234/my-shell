@@ -12,6 +12,7 @@ typedef struct {
 } AutocompleteResult;
 
 // Function declarations
+int count_escape_spaces(const char* str, int len);
 int cmp_str(const void* a, const void* b);
 bool already_matched(AutocompleteResult* result, const char* match);
 void freeAutocompleteResult(AutocompleteResult* result);

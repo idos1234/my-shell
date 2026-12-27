@@ -1,5 +1,17 @@
 #include "autocomplete_struct.h"
 
+int count_escape_spaces(const char* str, int len) {
+    int count = 0;
+    for (int i = 0; i < len; ++i)
+    {
+        if(str[i] == '\\' && str[i+1] == ' ') {
+            ++count;
+        }
+    }
+
+    return count;
+}
+
 // Comparison function for qsort to sort autocomplete matches alphabetically
 int cmp_str(const void* a, const void* b) {
     return strcmp(*(const char**)a, *(const char**)b);

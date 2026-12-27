@@ -1,4 +1,10 @@
-/.vscode
-/my_shell
+# Build files
+/build/
+/bin/
+
+# Object and dependency files
 *.o
 *.d
+
+# Executable
+my_shell
