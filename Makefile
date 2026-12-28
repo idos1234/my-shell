@@ -17,12 +17,7 @@ TARGET = my_shell
 APP = $(BIN_DIR)/$(TARGET)
 
 # Source files
-SRCS = \
-	$(SRC_DIR)/main.c \
-	$(SRC_DIR)/parser.c \
-	$(SRC_DIR)/executor.c \
-	$(SRC_DIR)/command_struct.c \
-	$(SRC_DIR)/autocomplete_struct.c
+SRCS = $(wildcard $(SRC_DIR)/*.c)
 
 # Object files
 OBJS = $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(SRCS))
