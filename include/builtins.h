@@ -13,7 +13,5 @@ extern const char* builting_commands[NUMBER_OF_BUILTIN];
 
 bool is_buitlin(char* command);
 int execute_cd(char ** argv);
-int execute_quit();
-int execute_builtin(char **argv);
 
 #endif

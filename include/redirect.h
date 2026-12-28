@@ -6,7 +6,6 @@
 
 #include "command_struct.h"
 
-bool is_operator(char* str);
 int check_for_redirect(Command* command);
 
 #endif

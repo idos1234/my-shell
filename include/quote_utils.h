@@ -4,6 +4,7 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <stdbool.h>
 
 int quotes_type(const char* str, int char_index);
 bool has_unclosed_quote(const char* str);

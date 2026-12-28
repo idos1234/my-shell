@@ -2,19 +2,16 @@
 
 #define EXECUTOR_H
 
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
-#include <unistd.h>
 #include <fcntl.h>
-#include <sys/types.h>
 #include <sys/wait.h>
 
 #include "command_struct.h"
 #include "autocomplete.h"
 #include "builtins.h"
+#include "heredoc.h"
 
 extern char dest[256];
+
 int execute_background_job(BackgroundJob *bg_job);
 
 #endif
