@@ -5,11 +5,11 @@
 #include <string.h>
 #include <stdlib.h>
 #include <dirent.h>
-#include <termios.h>
-#include <sys/ioctl.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 
 #include "executor.h"
+#include "terminal.h"
 #include "command_struct.h"
 #include "autocomplete_struct.h"
     
