@@ -1,6 +1,5 @@
 #include "executor.h"
 
-char dest[256];
 const char* builting_commands[NUMBER_OF_BUILTIN] = {"cd", "quit"};
 
 bool is_buitlin(char* command) {

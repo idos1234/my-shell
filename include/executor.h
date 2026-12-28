@@ -11,6 +11,7 @@
 #include <sys/wait.h>
 
 #include "command_struct.h"
+#include "autocomplete.h"
 
 #define NUMBER_OF_BUILTIN 2
 
