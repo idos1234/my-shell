@@ -11,6 +11,7 @@
 #include "executor.h"
 #include "quote_utils.h"
 #include "redirect.h"
+#include "tokenizer.h"
 #include "terminal.h"
 #include "command_struct.h"
 #include "autocomplete_struct.h"
