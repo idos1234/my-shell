@@ -9,6 +9,7 @@
 #include <sys/ioctl.h>
 
 #include "executor.h"
+#include "quote_utils.h"
 #include "terminal.h"
 #include "command_struct.h"
 #include "autocomplete_struct.h"
