@@ -55,7 +55,7 @@ bool init_pipeline(Pipeline* pipeline, bool is_background, const char* str) {
 bool init_background_job(BackgroundJob* bg_job, const char* str) {
     bg_job->has_syntax_error = false;
     bg_job->pipeline_count = 0;
-    bg_job->pipelines = false;
+    bg_job->pipelines = nullptr;
 
     // calculate how many background jobs there are
     bg_job->pipeline_count = count_number_of_background_jobs(str) + 1;

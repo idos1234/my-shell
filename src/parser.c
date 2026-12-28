@@ -428,6 +428,7 @@ Command parse_command(char* str) {
         clear_command(&command);
         return command;
     }
+    buffer[0] = '\0';
     int buf_index = 0;
     int arg_count = 0;
 
