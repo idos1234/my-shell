@@ -17,8 +17,9 @@
 #include "command_struct.h"
 #include "autocomplete_struct.h"
     
-
-bool read_user_input();
+// Helper function to finalize command parsing and check for validity
+static bool finish_command(Command* cmd, bool is_background);
+Pipeline parse_pipeline(char *str, bool is_background);
 BackgroundJob parse_background_job(char *str);
 
 
