@@ -13,13 +13,13 @@
 #include "redirect.h"
 #include "tokenizer.h"
 #include "terminal.h"
+#include "line_editor.h"
 #include "command_struct.h"
 #include "autocomplete_struct.h"
     
 
-#define MAX_INPUT_SIZE 1024
-
 bool read_user_input();
+BackgroundJob parse_background_job(char *str);
 
 
 #endif
