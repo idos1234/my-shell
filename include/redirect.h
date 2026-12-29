@@ -6,6 +6,7 @@
 
 #include "command_struct.h"
 
+
 int check_for_redirect(Command* command);
 
 #endif
