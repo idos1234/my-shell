@@ -1,22 +1,16 @@
 #ifndef PARSER_H
 
 #define PARSER_H
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
-#include <dirent.h>
-#include <termios.h>
 #include <sys/ioctl.h>
-#include <unistd.h>
 
 #include "executor.h"
-#include "command_struct.h"
-#include "autocomplete_struct.h"
+#include "redirect.h"
+#include "tokenizer.h"
+#include "terminal.h"
+#include "line_editor.h"
     
-
-#define MAX_INPUT_SIZE 1024
-
-bool read_user_input();
+// Helper function to finalize command parsing and check for validity
+BackgroundJob parse_background_job(char *str);
 
 
 #endif
