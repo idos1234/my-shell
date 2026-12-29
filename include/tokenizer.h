@@ -2,6 +2,8 @@
 
 #define TOKENIZER_H
 
+#include "stdio.h"
+
 #include "quote_utils.h"
 #include "command_struct.h"
 
