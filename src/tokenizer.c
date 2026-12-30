@@ -1,4 +1,4 @@
-#include "tokenizer.h"
+#include "../include/tokenizer.h"
 
 bool end_buffer(char* buf, Command* command, int arg_count, bool quoted) {
     command->argv[arg_count] = malloc(strlen(buf) + 1);

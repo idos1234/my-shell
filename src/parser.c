@@ -1,4 +1,4 @@
-#include "parser.h"
+#include "../include/parser.h"
 
 // Helper function to finalize command parsing and check for validity
 static bool finish_command(Command* cmd, bool is_background) {

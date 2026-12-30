@@ -1,4 +1,4 @@
-#include "autocomplete.h"
+#include "../include/autocomplete.h"
 
 char dest[256];
 

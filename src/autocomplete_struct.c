@@ -1,4 +1,4 @@
-#include "autocomplete_struct.h"
+#include "../include/autocomplete_struct.h"
 
 int count_escape_spaces(const char* str, int len) {
     int count = 0;

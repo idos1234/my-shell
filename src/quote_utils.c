@@ -1,4 +1,4 @@
-#include "quote_utils.h"
+#include "../include/quote_utils.h"
 
 // Function to determine the type of quotes surrounding a character in a string
 // 0 - No quotes, 1 - Single quotes, 2 - Double quotes, 3 - escaped character

@@ -1,4 +1,4 @@
-#include "heredoc.h"
+#include "../include/heredoc.h"
 
 void sigint_heredoc_handler(int sig) {
     // nothing to do here, just return to interrupt the read operation

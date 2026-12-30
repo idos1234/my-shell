@@ -1,4 +1,4 @@
-#include "line_editor.h"
+#include "../include/line_editor.h"
 
 char history[100][MAX_INPUT_SIZE];
 int history_count = 0;

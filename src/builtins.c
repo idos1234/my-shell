@@ -1,4 +1,4 @@
-#include "builtins.h"
+#include "../include/builtins.h"
 
 const char* builting_commands[NUMBER_OF_BUILTIN] = {"cd", "quit"};
 

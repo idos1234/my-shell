@@ -1,4 +1,4 @@
-#include "parser.h"
+#include "../include/parser.h"
 
 void sigchld_handler(int sig) {
     // clear all terminated child processes to prevent zombie processes

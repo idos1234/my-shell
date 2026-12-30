@@ -1,4 +1,4 @@
-#include "command_struct.h"
+#include "../include/command_struct.h"
 
 int count_number_of_commands(const char* str);
 int count_number_of_pipelines(const char* str);

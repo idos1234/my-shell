@@ -1,4 +1,4 @@
-#include "redirect.h"
+#include "../include/redirect.h"
 
 bool is_operator(char* str) {
     return (
