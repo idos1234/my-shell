@@ -12,10 +12,10 @@ typedef struct {
 } AutocompleteResult;
 
 // Function declarations
+AutocompleteResult* init_autocomplete();
 int count_escape_spaces(const char* str, int len);
 int cmp_str(const void* a, const void* b);
 bool already_matched(AutocompleteResult* result, const char* match);
 void freeAutocompleteResult(AutocompleteResult* result);
-AutocompleteResult* handleTabAutocomplete(char* input, int cursor_index);
 
 #endif // AUTOCOMPLETE_STRUCT_H

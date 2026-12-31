@@ -1,5 +1,16 @@
 #include "../include/autocomplete_struct.h"
 
+AutocompleteResult* init_autocomplete() {
+    AutocompleteResult* auto_complete_result = calloc(1, sizeof(AutocompleteResult));
+    if (auto_complete_result == nullptr) return nullptr;
+
+    auto_complete_result->count = 0;
+    auto_complete_result->input_word_length = 0;
+    auto_complete_result->matches = nullptr;
+
+    return auto_complete_result;
+}
+
 int count_escape_spaces(const char* str, int len) {
     int count = 0;
     for (int i = 0; i < len; ++i)
